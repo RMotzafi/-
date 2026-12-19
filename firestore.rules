@@ -1,0 +1,20 @@
+rules_version = '2';
+// כללים למסד הנתונים של ציפס: אפשר רק להוסיף סבבים ודיווחים, לא לשנות ולא למחוק
+service cloud.firestore {
+  match /databases/{db}/documents {
+    match /rounds/{id} {
+      allow read: if true;
+      allow create: if request.resource.data.keys().hasOnly(['q','n','ok','rej','at'])
+        && request.resource.data.q is string && request.resource.data.q.size() <= 80
+        && request.resource.data.n is int && request.resource.data.n >= 2 && request.resource.data.n <= 20
+        && request.resource.data.ok is list && request.resource.data.ok.size() <= 600
+        && request.resource.data.rej is list && request.resource.data.rej.size() <= 300;
+    }
+    match /reports/{id} {
+      allow read: if true;
+      allow create: if request.resource.data.keys().hasOnly(['q','w','at'])
+        && request.resource.data.q is string && request.resource.data.q.size() <= 80
+        && request.resource.data.w is string && request.resource.data.w.size() <= 40;
+    }
+  }
+}

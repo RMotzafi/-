@@ -98,6 +98,11 @@ function index(pi){
 }
 // מתקנים שגיאת כתיב רק כשיש מועמד אחד ברור
 function match(pi, raw){
+  const e = match0(pi, raw); if (!e) return e;
+  const a = ADJ[pi] && ADJ[pi][e.canon];
+  return a===undefined ? e : {...e, tier:a};
+}
+function match0(pi, raw){
   const k = norm(raw); if (!k) return null;
   const {map,pmap,vmap,list,amb} = index(pi);
   // יחיד ורבים נחשבים אותה תשובה: אם יש צורת יחיד ברשימה, היא מנצחת
@@ -142,6 +147,58 @@ function explain(pi, raw){
   if (words.includes(k)) return `"${raw}" זה הנושא עצמו. צריך משהו ספציפי`;
   if (index(pi).amb.has(k)) return `יש אצלנו כמה עם השם "${raw}". תכתבו שם מלא`;
   return `"${raw}" לא ברשימה`;
+}
+
+// ---------- מסד נתונים: לומדים נדירות ממשחקים אמיתיים ----------
+const ADJ = {};          // נושא -> {תשובה: רמה מעודכנת}
+// במצב בדיקה מקומי (?local) לא שומרים כלום, חוץ מ-?local&db לבדיקות
+const DB = window.CHIPS_DB && (!LOCAL || /[?&]db\b/.test(location.search)) ? window.CHIPS_DB : null;
+const fsURL = p => `https://firestore.googleapis.com/v1/projects/${DB.project}/databases/(default)/documents${p}?key=${DB.key}`;
+const fv = v => typeof v==='number' ? {integerValue:String(v)} : Array.isArray(v) ? {arrayValue:{values:v.map(fv)}} : v && typeof v==='object' ? {mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,x])=>[k,fv(x)]))}} : {stringValue:String(v)};
+const unfv = v => 'integerValue' in v ? +v.integerValue : 'stringValue' in v ? v.stringValue : 'arrayValue' in v ? (v.arrayValue.values||[]).map(unfv) : 'mapValue' in v ? Object.fromEntries(Object.entries(v.mapValue.fields||{}).map(([k,x])=>[k,unfv(x)])) : null;
+function dbAdd(col, obj){
+  if (!DB) return Promise.resolve(false);
+  const fields = Object.fromEntries(Object.entries(obj).map(([k,v])=>[k,fv(v)]));
+  fields.at = {timestampValue:new Date().toISOString()};
+  return fetch(fsURL('/'+col), {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({fields})}).then(r=>r.ok).catch(()=>false);
+}
+async function dbRounds(q){
+  if (!DB) return [];
+  const body = {structuredQuery:{from:[{collectionId:'rounds'}], where:{fieldFilter:{field:{fieldPath:'q'}, op:'EQUAL', value:{stringValue:q}}}, limit:1000}};
+  const r = await fetch(fsURL(':runQuery'), {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+  if (!r.ok) return [];
+  return (await r.json()).filter(x=>x.document).map(x=>unfv({mapValue:{fields:x.document.fields}}));
+}
+// כמה מהשחקנים כתבו את התשובה -> רמה. כמו ב-Jinxed: תשובה שכותבים הרבה יותר או הרבה פחות ממה שהרמה שלה אומרת זזה
+const RATE = [.30, .15, .07, .03];
+const rateTier = r => RATE.filter(c=>r<c).length;
+const MIN_N = 12;
+function learn(pi, rounds){
+  let N = 0; const c = {};
+  for (const d of rounds){ N += d.n|0; for (const o of d.ok||[]) c[o.w] = (c[o.w]||0) + (o.c|0); }
+  const adj = {}; if (N < MIN_N) return adj;
+  const seen = new Set();
+  for (const e of Object.values(index(pi).map)){
+    if (!e.canon || seen.has(e.canon)) continue; seen.add(e.canon);
+    const k = c[e.canon]||0, base = e.tier;
+    let t = base;
+    if (k >= 2) t = rateTier(k/N);
+    else if (base <= 1 && N >= 25) t = Math.max(base+1, rateTier(k/N)); // "מתבקש" שכמעט אף אחד לא כותב
+    t = Math.max(base-2, Math.min(base+2, t));
+    if (t !== base) adj[e.canon] = t;
+  }
+  return adj;
+}
+async function loadLearned(pis){
+  await Promise.all(pis.map(async pi => { try { ADJ[pi] = learn(pi, await dbRounds(PROMPTS[pi].q)); } catch {} }));
+}
+function logRound(pi){
+  const ids = Object.keys(H.answers).filter(id=>(H.answers[id]||[]).length);
+  if (ids.length < 2) return; // משחק לבד לא מלמד כלום
+  const ok = {}, rej = new Set();
+  for (const id of ids){ const got = new Set(); for (const raw of H.answers[id]){ const m = match0(pi,raw); if (m) got.add(m.canon); } for (const w of got) ok[w]=(ok[w]||0)+1; }
+  for (const id of Object.keys(H.rej||{})) for (const w of H.rej[id]) rej.add(w);
+  dbAdd('rounds', {q:PROMPTS[pi].q, n:ids.length, ok:Object.entries(ok).map(([w,c])=>({w,c})), rej:[...rej].slice(0,300)});
 }
 
 // ---------- רשת ----------
@@ -216,6 +273,7 @@ let H = null;          // מצב מלא, רק אצל המארח
 let hnet = null;
 let clockOff = 0;
 let myAns = [];        // התשובות שלי בסבב הנוכחי
+let myRej = [];        // מילים שנדחו לי בסבב (אפשר לדווח עליהן)
 let myRound = null;
 let split = {};       // מילה -> כמה שחקנים כתבו אותה
 function onSplit(m){ if (!S || m.rk!==S.rk) return; const was = JSON.stringify(split); split = m.c||{}; if (JSON.stringify(split)!==was) drawAnswers(); }
@@ -227,7 +285,7 @@ function hostSave(){ store.set('ndrn-host', {H, at:Date.now()}); }
 function pub(){
   const p = {};
   for (const [id,x] of Object.entries(H.players)) p[id] = {name:x.name, av:x.av|0, joined:x.joined||0, score:x.score, gain:x.gain||0, on:x.on, n:(H.answers[id]||[]).length, done:!!H.done[id]};
-  return { t:'state', phase:H.phase, code:H.code, host:H.host, players:p, set:H.set, round:H.round, rk:H.rk, pi:H.order[H.round], startsAt:H.startsAt, endsAt:H.endsAt, nextAt:H.nextAt, now:Date.now(), best:H.phase==='final'?H.best:null, results: (H.phase==='reveal'||H.phase==='final') ? H.results : null };
+  return { t:'state', phase:H.phase, code:H.code, host:H.host, players:p, set:H.set, round:H.round, rk:H.rk, pi:H.order[H.round], adj:ADJ[H.order[H.round]]||null, startsAt:H.startsAt, endsAt:H.endsAt, nextAt:H.nextAt, now:Date.now(), best:H.phase==='final'?H.best:null, results: (H.phase==='reveal'||H.phase==='final') ? H.results : null };
 }
 function hostPush(){ hostSave(); const s=pub(); hnet && hnet.all(s); onState(s); if (H.phase==='round') pushSplits(); }
 // כמה שחקנים כתבו כל מילה, נשלח לכל שחקן רק על המילים שלו
@@ -257,6 +315,7 @@ function hostMsg(cid, m){
   if (m.t==='ans' && H.phase==='round' && m.rk===H.rk && Array.isArray(m.list) && Date.now() < H.endsAt + 1500){
     const pi = H.order[H.round];
     H.answers[id] = m.list.slice(0,120).map(x=>String(x).slice(0,40)).filter(x=>match(pi,x));
+    if (Array.isArray(m.rej)) (H.rej ||= {})[id] = m.rej.slice(0,60).map(x=>String(x).slice(0,40));
     hostPush(); return;
   }
   if (m.t==='done' && H.phase==='round' && m.rk===H.rk){ H.done[id]=true; hostPush(); return; }
@@ -278,10 +337,15 @@ function pickOrder(n){
   const maxL = Math.max(1, Math.floor(n/5)), out = []; let nl = 0;
   for (const i of pool){ if (out.length>=n) break; if (isLetter(PROMPTS[i])){ if (nl>=maxL) continue; nl++; } out.push(i); } store.set('ndrn-used', [...(store.get('ndrn-used')||[]), ...out]); return out;
 }
-function startGame(){ H.order = pickOrder(H.set.rounds); H.best=null; for (const p of Object.values(H.players)){ p.score=0; p.gain=0; } startRound(0); }
+async function startGame(){
+  if (H.starting) return; H.starting = true;
+  H.order = pickOrder(H.set.rounds); H.best=null; for (const p of Object.values(H.players)){ p.score=0; p.gain=0; }
+  await Promise.race([loadLearned(H.order), new Promise(r=>setTimeout(r,2500))]);
+  H.starting = false; startRound(0);
+}
 const READY = 3500, NEXT = 20000;
 function startRound(r){
-  H.round=r; H.rk=rid(6); H.phase='round'; H.answers={}; H.done={}; H.results=null;
+  H.round=r; H.rk=rid(6); H.phase='round'; H.answers={}; H.rej={}; H.done={}; H.results=null;
   H.startsAt = Date.now() + READY;
   H.endsAt = H.startsAt + H.set.secs*1000 + 800;
   hostPush();
@@ -315,6 +379,7 @@ function scoreRound(){
   H.results = {items, missed:missed.slice(0,3), awards, mine};
   H.nextAt = Date.now() + NEXT;
   H.phase='reveal'; hostPush();
+  try { logRound(pi); } catch {}
 }
 setInterval(()=>{
   if (!H) return;
@@ -397,7 +462,8 @@ function showWait(){ view='wait'; app().innerHTML = `<div class="card" style="te
 function onState(s){
   clockOff = s.now - Date.now();
   S = s;
-  if (s.phase==='round' && myRound!==s.rk){ myRound=s.rk; myAns=[]; split={}; }
+  if (s.pi!=null && s.adj!==undefined && !isHost()) ADJ[s.pi] = s.adj || {};
+  if (s.phase==='round' && myRound!==s.rk){ myRound=s.rk; myAns=[]; myRej=[]; split={}; }
   const key = s.phase + ':' + s.round + ':' + (s.rk||'');
   if (key !== view){ view = key; draw(); } else update();
 }
@@ -458,10 +524,10 @@ function drawRound(){
     e.preventDefault(); const inp=$('#ai'), msg=$('#am'); const v=inp.value.trim(); inp.focus();
     if (!v || left()<=0 || !started()) return;
     const m = match(S.pi, v);
-    if (!m){ msg.textContent = explain(S.pi, v); msg.className='msg bad'; return; }
+    if (!m){ msg.textContent = explain(S.pi, v); msg.className='msg bad'; if (!myRej.includes(v) && myRej.length<60){ myRej.push(v); act('ans',{rk:S.rk, list:myAns, rej:myRej}); } return; }
     if (myAns.some(a => match(S.pi,a)?.canon===m.canon)){ inp.value=''; msg.textContent=`כבר כתבת ${m.canon}`; msg.className='msg'; return; }
     inp.value=''; msg.textContent = m.canon!==v ? `נספר כ: ${m.canon}` : ''; msg.className='msg';
-    myAns.push(v); drawAnswers(); act('ans',{rk:S.rk, list:myAns});
+    myAns.push(v); drawAnswers(); act('ans',{rk:S.rk, list:myAns, rej:myRej});
   };
   $('#ai').oninput = () => { $('#am').textContent=''; };
   $('#dn').onclick = () => { act('done',{rk:S.rk}); $('#dn').disabled=true; $('#dn').textContent='מחכים לשאר…'; };
@@ -494,6 +560,7 @@ function boardHTML(withGain){
 }
 const PLACES = ['ראשון','שני','שלישי'];
 let nextT;
+const reported = new Set();
 function drawReveal(){
   const R = S.results, name = id => esc(S.players[id]?.name||'?'), last = S.round+1>=S.set.rounds;
   const mine = R.mine[me.id] || [], myGain = S.players[me.id]?.gain || 0;
@@ -508,8 +575,11 @@ function drawReveal(){
   <div class="card"><h3>התשובות שלך</h3>
   ${mine.length ? `<ul class="mine">${mine.map(m=>`<li style="--c:${TIERS[m.tier].c}">${fryImg(m.tier)}<span class="w">${esc(m.w)}${m.n>1?`<span class="jinx">ג'ינקס ×${m.n}</span>`:''}</span><span class="chip" style="--c:${TIERS[m.tier].c}">${TIERS[m.tier].n}</span><span class="p">${fmt(m.pts)}</span></li>`).join('')}${R.items.some(i=>i.top&&i.by.includes(me.id))?'<li><span class="w">בונוס הכי שווה</span><span class="p">+500</span></li>':''}</ul><p class="hint">סה"כ בסבב: <b>${fmt(myGain)}</b></p>` : '<p class="mut">אין לך תשובות בסבב הזה.</p>'}
   </div>
+  ${myRej.length && DB ? `<div class="card"><h3>נדחו לך</h3><p class="mut">חושב שתשובה נכונה נדחתה? דווח, ונוסיף אותה לרשימה.</p><ul class="rej">${myRej.map((w,i)=>`<li><span class="w">${esc(w)}</span><button class="btn ghost rp" data-i="${i}">${reported.has(S.pi+'|'+w)?'דווח ✓':'נדחה בטעות'}</button></li>`).join('')}</ul></div>` : ''}
   <div class="bar"><span id="nx-t" class="mut"></span>${isHost()?`<button class="btn y" id="nx">${last?'לתוצאות הסופיות':'לסבב הבא'}</button>`:''}</div>`;
   if (isHost()) $('#nx').onclick = () => act('next');
+  document.querySelectorAll('.rp').forEach(b => { const w = myRej[+b.dataset.i], key = S.pi+'|'+w; b.disabled = reported.has(key);
+    b.onclick = async () => { b.disabled = true; b.textContent = 'שולח…'; const ok = await dbAdd('reports', {q:PROMPTS[S.pi].q, w}); if (ok){ reported.add(key); b.textContent='דווח ✓'; } else { b.disabled=false; b.textContent='נכשל, נסה שוב'; } }; });
   clearInterval(nextT); const t = () => { const el=$('#nx-t'); if(!el||S.phase!=='reveal'){clearInterval(nextT);return} el.textContent = `${last?'תוצאות סופיות':'הסבב הבא'} בעוד ${Math.max(0,Math.ceil((S.nextAt-hnow())/1000))} שנ׳`; };
   nextT = setInterval(t, 250); t();
 }
@@ -525,7 +595,7 @@ function drawFinal(){
 }
 
 // ---------- התחלה ----------
-window.__chips = { norm, match, PROMPTS, EX };
+window.__chips = { norm, match, match0, ADJ, PROMPTS, EX };
 document.body.style.setProperty('--city', `url(${ART.city()})`);
 $('#fryimg').src = ART.fryer(); $('#mascot').src = ART.animal(4); $('#logoimg').src = ART.fries(4);
 showHome();
