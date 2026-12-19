@@ -342,20 +342,42 @@ function hostMsg(cid, m){
   if (m.t==='done' && H.phase==='round' && m.rk===H.rk){ H.done[id]=true; hostPush(); return; }
   if (id!==H.host) return;
   // פעולות מארח
-  if (m.t==='set' && H.phase==='lobby'){ H.set = {...H.set, ...m.set}; hostPush(); }
+  if (m.t==='set' && H.phase==='lobby'){
+    const x = {...m.set};
+    if ('packs' in x){ x.packs = Array.isArray(x.packs) ? [...new Set(x.packs.filter(k=>PACKS[k]))] : ['classic']; if (!x.packs.length) x.packs = ['classic']; }
+    H.set = {...H.set, ...x}; hostPush(); }
   if (m.t==='start' && (H.phase==='lobby')) startGame();
   if (m.t==='next' && H.phase==='reveal') nextRound();
   if (m.t==='again' && H.phase==='final'){ for (const p of Object.values(H.players)){ p.score=0; p.gain=0; } H.phase='lobby'; H.round=0; H.results=null; hostPush(); }
   if (m.t==='kick' && H.phase!=='round'){ delete H.players[m.who]; hostPush(); }
 }
 function hostClose(cid){ const id=connPid[cid]; delete connPid[cid]; if (id && H.players[id] && !Object.values(connPid).includes(id)){ H.players[id].on=false; hostPush(); } }
+// חבילות נושאים, כמו ב-Jinxed: המארח בוחר אחת או כמה
+const ISR = ['עיר בישראל','יישוב בישראל','מאכל ישראלי','שם של זמר או זמרת ישראלים','סדרה או תוכנית בטלוויזיה הישראלית','שחקן או שחקנית ישראלים','כדורגלן ישראלי','להקה ישראלית','סרט ישראלי','קבוצת כדורגל ישראלית','סופר או משורר ישראלי','חג או מועד'];
+const PACKS = {
+  classic: {n:'קלאסי', d:'נושאים קלים שכולם מכירים', q: p => !isLetter(p) && (p.t[0] || ['מדינה','עיר בירה','חיה','עיר בעולם','שפה','גזע כלב'].includes(p.q))},
+  israel: {n:'ישראל', q: p => ISR.includes(p.q)},
+  geo: {n:'גיאוגרפיה', q: p => ['מדינה','מדינה באירופה','עיר בירה','עיר בעולם','נהר','הר','אי','שפה','מטבע (כסף)','עיר בישראל','יישוב בישראל'].includes(p.q)},
+  music: {n:'מוזיקה', q: p => ['שם של זמר או זמרת ישראלים','זמר או זמרת מחו"ל','להקה ישראלית','להקה מחו"ל','מלחין','כלי נגינה'].includes(p.q)},
+  screen: {n:'קולנוע וטלוויזיה', q: p => ['סדרה או תוכנית בטלוויזיה הישראלית','סדרת טלוויזיה מחו"ל','סרט ישראלי','סרט מחו"ל','שחקן או שחקנית ישראלים','שחקן או שחקנית מחו"ל','דמות בדיונית'].includes(p.q)},
+  sport: {n:'ספורט', q: p => ['ספורט','כדורגלן ישראלי','כדורגלן מחו"ל','שחקן כדורסל','קבוצת כדורגל ישראלית','קבוצת כדורגל מחו"ל'].includes(p.q)},
+  food: {n:'אוכל', q: p => ['פרי','מאכל ישראלי','מאכל מכל העולם','מאכל שאוכלים עם הידיים','משהו שאפשר למצוא בסופר','משהו שיש במטבח'].includes(p.q)},
+  nature: {n:'חיות וטבע', q: p => ['חיה','חיה שיש לה ארבע רגליים','גזע כלב','דבר שעף','משהו שיש בים','נהר','הר','אי','פרי'].includes(p.q)},
+  culture: {n:'מדע, אמנות וספרות', q: p => ['צייר מפורסם','מדען מפורסם','סופר מחו"ל','סופר או משורר ישראלי','יסוד כימי','מלחין','שפה'].includes(p.q)},
+  brands: {n:'מותגים וטכנולוגיה', q: p => ['מותג','מותג רכב','שם של אפליקציה','משחק מחשב או קונסולה'].includes(p.q)},
+  letters: {n:'אותיות', d:'מילה שמתחילה או נגמרת ב...', q: p => isLetter(p)},
+  all: {n:'הכל', q: () => true},
+};
+const packOf = packs => { const ks = (packs||[]).filter(k=>PACKS[k]); return PROMPTS.map((p,i)=>i).filter(i=>(ks.length?ks:['classic']).some(k=>PACKS[k].q(PROMPTS[i]))); };
 function pickOrder(n){
+  const allowed = packOf(H.set.packs);
   const used = store.get('ndrn-used') || [];
-  let pool = PROMPTS.map((_,i)=>i).filter(i=>!used.includes(i));
-  if (pool.length < n+3){ pool = PROMPTS.map((_,i)=>i); store.set('ndrn-used', []); }
+  let pool = allowed.filter(i=>!used.includes(i));
+  if (pool.length < n+3){ pool = allowed.slice(); store.set('ndrn-used', used.filter(i=>!allowed.includes(i))); }
   for (let i=pool.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [pool[i],pool[j]]=[pool[j],pool[i]]; }
   // לכל היותר נושא אותיות אחד בכל 5 סבבים, כדי שלא ישתלטו
-  const maxL = Math.max(1, Math.floor(n/5)), out = []; let nl = 0;
+  const onlyL = pool.every(i=>isLetter(PROMPTS[i]));
+  const maxL = onlyL ? n : Math.max(1, Math.floor(n/5)), out = []; let nl = 0;
   for (const i of pool){ if (out.length>=n) break; if (isLetter(PROMPTS[i])){ if (nl>=maxL) continue; nl++; } out.push(i); } store.set('ndrn-used', [...(store.get('ndrn-used')||[]), ...out]); return out;
 }
 async function startGame(){
@@ -413,7 +435,7 @@ setInterval(()=>{
 }, 700);
 
 function becomeHost(code, resume){
-  H = resume || { code, host:me.id, phase:'lobby', players:{}, set:{rounds:5, secs:45}, round:0, order:[], answers:{}, done:{}, results:null };
+  H = resume || { code, host:me.id, phase:'lobby', players:{}, set:{rounds:5, secs:45, packs:['classic']}, round:0, order:[], answers:{}, done:{}, results:null };
   for (const p of Object.values(H.players)) p.on = false;
   setStatus('פותח חדר…');
   hnet = hostNet(code, hostMsg, hostClose, () => {
@@ -512,11 +534,16 @@ function drawLobby(){
   <div class="card"><h3>הגדרות</h3>
     <label>מספר סבבים</label><div class="opts">${opt('rounds',3,'3')}${opt('rounds',5,'5')}${opt('rounds',7,'7')}${opt('rounds',10,'10')}</div>
     <label>זמן לכל סבב</label><div class="opts">${opt('secs',30,'30 שנ׳')}${opt('secs',45,'45 שנ׳')}${opt('secs',60,'דקה')}${opt('secs',90,'דקה וחצי')}</div>
+    <label>חבילות נושאים <span class="mut" style="font-weight:400">(אפשר כמה)</span></label><div class="opts packs">${Object.entries(PACKS).map(([k,P])=>{ const on=(S.set.packs||['classic']).includes(k); return `<button class="opt pk ${on?'on':''}" data-p="${k}" ${isHost()?'':'disabled'} title="${esc(P.d||'')}">${esc(P.n)} <span class="mut">${packOf([k]).length}</span></button>`; }).join('')}</div>
+    <p class="hint">${packOf(S.set.packs).length} נושאים במשחק</p>
     ${isHost() ? `<button class="btn y" id="go" ${players().length<1?'disabled':''}>התחל משחק</button><p class="hint">אפשר להתחיל גם לבד כדי לנסות.</p>` : `<p class="hint">מחכים שהמארח יתחיל…</p>`}
   </div>`;
   $('#cp').onclick = async () => { try { await navigator.clipboard.writeText(link); toast('הקישור הועתק'); } catch { $('#lnk').select(); toast('סמן והעתק ידנית'); } };
   if (isHost()){
-    app().querySelectorAll('.opt').forEach(b=>b.onclick=()=>act('set',{set:{[b.dataset.k]:+b.dataset.v}}));
+    app().querySelectorAll('.opt:not(.pk)').forEach(b=>b.onclick=()=>act('set',{set:{[b.dataset.k]:+b.dataset.v}}));
+    app().querySelectorAll('.pk').forEach(b=>b.onclick=()=>{ const k=b.dataset.p; let ps=[...(S.set.packs||['classic'])];
+      if (k==='all') ps=['all']; else { ps=ps.filter(x=>x!=='all'); ps = ps.includes(k) ? ps.filter(x=>x!==k) : [...ps,k]; if(!ps.length) ps=['classic']; }
+      act('set',{set:{packs:ps}}); });
     $('#go').onclick = () => act('start');
   }
 }
