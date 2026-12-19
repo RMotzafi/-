@@ -548,7 +548,8 @@ function drawRound(){
     const m = match(S.pi, v);
     if (!m){ msg.textContent = explain(S.pi, v); msg.className='msg bad'; if (!myRej.includes(v) && myRej.length<60){ myRej.push(v); act('ans',{rk:S.rk, list:myAns, rej:myRej}); } return; }
     if (myAns.some(a => match(S.pi,a)?.canon===m.canon)){ inp.value=''; msg.textContent=`כבר כתבת ${m.canon}`; msg.className='msg'; return; }
-    inp.value=''; msg.textContent = m.canon!==v ? `נספר כ: ${m.canon}` : ''; msg.className='msg';
+    inp.value=''; msg.className='msg';
+    msg.textContent = m.canon!==v ? `נספר כ: ${m.canon}. אם התכוונת למשהו אחר, אפשר לבטל ברשימה למטה` : '';
     myAns.push(v); drawAnswers(); act('ans',{rk:S.rk, list:myAns, rej:myRej});
   };
   $('#ai').oninput = () => { $('#am').textContent=''; };
@@ -569,9 +570,17 @@ function tick(){
 }
 function drawAnswers(){
   const al = $('#al'); if (!al || !S) return;
-  al.innerHTML = myAns.map(a=>match(S.pi,a)).filter(Boolean).reverse().map(m=>{
-    const n = split[m.canon]||1, P = TIERS[m.tier].p;
-    return `<li style="--c:${TIERS[m.tier].c}">${fryImg(m.tier)}<span class="w">${esc(m.canon)}${n>1?`<span class="jinx">ג'ינקס ×${n}</span>`:''}</span><span class="chip" style="--c:${TIERS[m.tier].c}">${TIERS[m.tier].n}</span><span class="p">${n>1?`<s>${fmt(P)}</s> `:''}${fmt(P/n)}</span></li>`; }).join('');
+  al.innerHTML = myAns.map(a=>[a,match(S.pi,a)]).filter(x=>x[1]).reverse().map(([raw,m])=>{
+    const n = split[m.canon]||1, P = TIERS[m.tier].p, fixed = !(m.names||[m.canon]).some(x=>norm(x)===norm(raw)) && !strip(norm(raw)).includes(norm(m.canon));
+    return `<li style="--c:${TIERS[m.tier].c}">${fryImg(m.tier)}<span class="w">${esc(m.canon)}${n>1?`<span class="jinx">ג'ינקס ×${n}</span>`:''}${fixed?`<span class="fixd">כתבת: ${esc(raw)} <button type="button" class="undo" data-raw="${esc(raw)}">לא לזה התכוונתי</button></span>`:''}</span><span class="chip" style="--c:${TIERS[m.tier].c}">${TIERS[m.tier].n}</span><span class="p">${n>1?`<s>${fmt(P)}</s> `:''}${fmt(P/n)}</span></li>`; }).join('');
+  al.querySelectorAll('.undo').forEach(btn => btn.onclick = () => {
+    // מבטלים את התשובה ומדווחים שהתיקון לא נכון
+    const v = btn.dataset.raw, m = match(S.pi, v), k = myAns.lastIndexOf(v); if (k<0) return;
+    myAns.splice(k,1); if (!myRej.includes(v)) myRej.push(v); reported.add(S.pi+'|'+v);
+    act('ans',{rk:S.rk, list:myAns, rej:myRej}); drawAnswers();
+    dbAdd('reports', {q:PROMPTS[S.pi].q, w:v, got:m?m.canon:''});
+    const msg=$('#am'); if (msg){ msg.textContent = `בוטל. "${v}" לא נספר, ונשלח דיווח כדי שנתקן`; msg.className='msg bad'; }
+  });
 }
 function updRound(){
   const pp=$('#pp'); if(!pp) return;

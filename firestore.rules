@@ -20,7 +20,7 @@ service cloud.firestore {
     }
     match /reports/{id} {
       allow read: if true;
-      allow create: if request.resource.data.keys().hasOnly(['q','w','at'])
+      allow create: if request.resource.data.keys().hasOnly(['q','w','got','at'])
         && request.resource.data.q is string && request.resource.data.q.size() <= 80
         && request.resource.data.w is string && request.resource.data.w.size() <= 40;
     }
