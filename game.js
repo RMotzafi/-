@@ -453,10 +453,10 @@ function drawRound(){
 }
 function tick(){
   if (!S || S.phase!=='round'){ clearInterval(timerT); return; }
-  const cd=$('#cd'), play=$('#play'); if(!cd) return;
-  if (!started()){ cd.textContent = Math.ceil((S.startsAt-hnow())/1000) || 1; return; }
-  if (play.classList.contains('hide')){ cd.remove(); play.classList.remove('hide'); $('#ai').focus(); }
-  const l = left(), tot = S.set.secs, el=$('#tm');
+  const cd=$('#cd'), play=$('#play'); if(!play) return;
+  if (!started()){ if(cd) cd.textContent = Math.ceil((S.startsAt-hnow())/1000) || 1; return; }
+  if (play.classList.contains('hide')){ if(cd) cd.remove(); play.classList.remove('hide'); $('#ai').focus(); }
+  const l = Math.min(left(), S.set.secs), tot = S.set.secs, el=$('#tm');
   el.firstChild.style.width = Math.min(100, l/tot*100) + '%';
   el.classList.toggle('low', l<10);
   $('#tn').textContent = l>0 ? Math.ceil(l) : 'נגמר הזמן!';
