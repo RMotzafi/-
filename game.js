@@ -133,6 +133,8 @@ let hnet = null;
 let clockOff = 0;
 let myAns = [];        // התשובות שלי בסבב הנוכחי
 let myRound = null;
+let split = {};       // מילה -> כמה שחקנים כתבו אותה
+function onSplit(m){ if (!S || m.rk!==S.rk) return; const was = JSON.stringify(split); split = m.c||{}; if (JSON.stringify(split)!==was) drawAnswers(); }
 let view = '';
 
 // ---------- מארח ----------
@@ -144,7 +146,18 @@ function pub(){
   return { t:'state', phase:H.phase, code:H.code, host:H.host, players:p, set:H.set, round:H.round, rk:H.rk, pi:H.order[H.round], endsAt:H.endsAt, now:Date.now(),
     review: H.phase==='review' ? H.review : null, results: (H.phase==='reveal'||H.phase==='final') ? H.results : null };
 }
-function hostPush(){ hostSave(); const s=pub(); hnet && hnet.all(s); onState(s); }
+function hostPush(){ hostSave(); const s=pub(); hnet && hnet.all(s); onState(s); if (H.phase==='round') pushSplits(); }
+// כמה שחקנים כתבו כל מילה, נשלח לכל שחקן רק על המילים שלו
+function pushSplits(){
+  const pi = H.order[H.round], cnt = {}, mine = {};
+  for (const [id,list] of Object.entries(H.answers)){
+    const set = new Set(list.map(a=>match(pi,a)?.canon).filter(Boolean)); mine[id] = set;
+    for (const c of set) cnt[c] = (cnt[c]||0) + 1;
+  }
+  const per = id => Object.fromEntries([...(mine[id]||[])].map(c=>[c,cnt[c]]));
+  for (const [cid,pid] of Object.entries(connPid)) hnet.send(cid, {t:'split', rk:H.rk, c:per(pid)});
+  onSplit({rk:H.rk, c:per(me.id)});
+}
 function hostMsg(cid, m){
   if (!m || typeof m!=='object' || typeof m.id!=='string') return;
   const id = m.id.slice(0,20);
@@ -160,7 +173,7 @@ function hostMsg(cid, m){
   if (!H.players[id]) return;
   if (m.t==='ans' && H.phase==='round' && m.rk===H.rk && Array.isArray(m.list)){
     H.answers[id] = m.list.slice(0,80).map(x=>String(x).slice(0,40));
-    H.dirty = true; return;
+    hostPush(); return;
   }
   if (m.t==='done' && H.phase==='round' && m.rk===H.rk){ H.done[id]=true; hostPush(); return; }
   if (id!==H.host) return;
@@ -244,6 +257,7 @@ function joinRoom(code){
   if (!LOCAL) store.set('ndrn-me', me);
   net = clientNet(code, m => {
     if (m.t==='state') onState(m);
+    if (m.t==='split') onSplit(m);
     if (m.t==='mine' && m.rk){ myRound = m.rk; myAns = m.list.slice(); drawAnswers(); }
   }, api => { setStatus('מחובר · '+code); location.hash = code; api.send({t:'join', id:me.id, name:me.name}); },
   () => setStatus('מתחבר מחדש…'),
@@ -290,7 +304,7 @@ function showWait(){ view='wait'; app().innerHTML = `<div class="card" style="te
 function onState(s){
   clockOff = s.now - Date.now();
   S = s;
-  if (s.phase==='round' && myRound!==s.rk){ myRound=s.rk; myAns=[]; }
+  if (s.phase==='round' && myRound!==s.rk){ myRound=s.rk; myAns=[]; split={}; }
   const key = s.phase + ':' + s.round + ':' + (s.rk||'');
   if (key !== view){ view = key; draw(); } else update();
 }
@@ -336,7 +350,7 @@ function drawRound(){
     <div class="timer" id="tm"><i></i></div><div class="tnum" id="tn"></div>
     <form id="af" class="row" autocomplete="off"><input type="text" id="ai" maxlength="40" placeholder="כתוב תשובה ולחץ Enter" enterkeyhint="send" autocomplete="off" autocorrect="off" spellcheck="false"><button class="btn y" style="flex:0 0 auto;width:auto;margin:0;padding:0 18px">הוסף</button></form>
     <ul class="alist" id="al"></ul>
-    <p class="hint">הניקוד שמופיע ליד כל תשובה הוא לפני חלוקה. אם עוד מישהו כתב אותה, מתחלקים בסוף הסבב.</p>
+    <p class="hint">אם עוד מישהו כתב את אותה מילה, הניקוד מתחלק ומתעדכן כאן מיד.</p>
     <button class="btn ghost" id="dn">סיימתי</button>
   </div>
   <div class="card"><h3>מי כותב</h3><div id="pp"></div></div>`;
@@ -364,7 +378,8 @@ function tick(){
 function drawAnswers(){
   const al = $('#al'); if (!al || !S) return;
   al.innerHTML = myAns.map((a,i)=>{ const m=match(S.pi,a);
-    return m ? `<li style="background:${TIERS[m.tier].c};color:#fff">${esc(m.canon)} · ${TIERS[m.tier].p.toLocaleString('he-IL')}<button data-i="${i}" aria-label="מחק" style="color:#fff">×</button></li>`
+    const n = split[m?.canon]||1, P = m ? TIERS[m.tier].p : 0;
+    return m ? `<li style="background:${TIERS[m.tier].c};color:#fff">${esc(m.canon)} · ${n>1?`<s style="opacity:.7">${P.toLocaleString('he-IL')}</s> ${Math.round(P/n).toLocaleString('he-IL')} <span class="jinx">ג'ינקס ×${n}</span>`:P.toLocaleString('he-IL')}<button data-i="${i}" aria-label="מחק" style="color:#fff">×</button></li>`
              : `<li class="no">${esc(a)} · לא ברשימה<button data-i="${i}" aria-label="מחק">×</button></li>`; }).join('');
   al.querySelectorAll('button').forEach(b=>b.onclick=()=>{ if(left()<=0) return; myAns.splice(+b.dataset.i,1); drawAnswers(); act('ans',{rk:S.rk,list:myAns}); });
 }
