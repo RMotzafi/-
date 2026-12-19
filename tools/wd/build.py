@@ -40,6 +40,16 @@ OCC={'worldactor':r'שחקן|שחקנית|\bactor|\bactress',
  'composer':r'מלחין|composer',
  'worldsinger':r'זמר|ראפר|singer|rapper',
  'scientist':r'מדען|פיזיקאי|כימאי|ביולוג|מתמטיקאי|אסטרונום|רופא|ממציא|חוקר|scientist|physicist|chemist|biologist|mathematician|astronomer|inventor|physician|naturalist|engineer|מהנדס'}
+SD='/mnt/project-files/nadiron/songs/'
+def _ld(n): return json.load(open(SD+n)) if os.path.exists(SD+n) else {}
+def _rank(d):
+    v=sorted((x,t) for t,x in d.items() if x); n=max(len(v)-1,1)
+    return {t:i/n for i,(x,t) in enumerate(v)}
+SP=_rank(_ld('spotify.json')); YT=_rank({t:math.log1p(x) for t,x in _ld('youtube.json').items() if x})
+APPLE=[x['name'] for x in _ld('apple_il.json').get('feed',{}).get('results',[])]
+def songscore(t):
+    r=[d[t] for d in (SP,YT) if t in d]
+    return 2+sum(r)/len(r) if r else None
 def entries(k, minsl=0, filt=None, fix=None):
     out=[]
     for it in load(k):
@@ -64,10 +74,19 @@ def entries(k, minsl=0, filt=None, fix=None):
         if k in('city','loc','cbsloc') and '-' in names[0]:
             names.append(names[0].split('-')[0].strip())
         if k=='loc' and it['id'] in CBSIDS: continue
+        if k=='hw_song' and (SP or YT):
+            ss=songscore(it['l']); sc = 3 if names[0] in APPLE or it['l'] in APPLE else (ss if ss is not None else 0.3*math.log1p(PV.get(it['id'],0))/12)
+            out.append((names, sc)); continue
         if k=='cbsloc': sc = math.log1p(it.get('pop',0)) + 0.5*math.log1p(PV.get(it['id'],0))
         elif k=='loc': sc = 0.5*math.log1p(PV.get(it['id'],0))
         else: sc = math.log1p(PV.get(it['id'],0)) + 0.15*math.log1p(it['s']) if PV else it['s']
         out.append((names, sc))
+    if k=='hw_song' and APPLE:
+        have={n for ns,_ in out for n in ns}
+        for t in APPLE:
+            c=clean(t)
+            if c and c not in have: out.append(([c],99))
+        out=[(ns,99 if (ns[0] in APPLE) else sc) for ns,sc in out]
     # איחוד לפי שם ראשי
     seen={}
     for n,s in out:
