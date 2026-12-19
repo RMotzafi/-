@@ -65,6 +65,7 @@ const idxCache = {};
 // מפתח "צליל": אותיות שנשמעות אותו דבר נחשבות זהות (קארה = קערה)
 const vk = k => k.replace(/[וי]/g,'');
 const pk = k => k.replace(/ע/g,'א').replace(/[חק]/g,'כ').replace(/ט/g,'ת').replace(/ס/g,'ש').replace(/ו/g,'').replace(/(.)ה$/,'$1א');
+const HAND_WINS = new Set(['מקצוע','ספורט','מאכל מכל העולם','מדינה באירופה','מותג רכב']);
 function index(pi){
   if (idxCache[pi]) return idxCache[pi];
   const map = {}, pmap = {}, vmap = {}, list = [];
@@ -79,7 +80,10 @@ function index(pi){
     }
   };
   // אם השם קיים גם במאגר הגדול, הנדירות נקבעת לפי המאגר (צפיות בוויקיפדיה) ולא לפי הניחוש הידני
-  const bt = {}; for (const [ns,t] of EX(PROMPTS[pi].q)) for (const n of ns.split('|')) { const k=norm(n); if (!(k in bt)) bt[k]=t; }
+  // בנושאים של מושגים כלליים (מקצוע, ספורט...) צפיות בוויקיפדיה לא משקפות מה עולה לאנשים בראש: הדירוג הידני קובע,
+  // ותשובה שלא ברשימה הידנית (שכבר מכסה את המוכרות) נחשבת לפחות נדירה
+  const handWins = HAND_WINS.has(PROMPTS[pi].q);
+  const bt = {}; if (!handWins) for (const [ns,t] of EX(PROMPTS[pi].q)) for (const n of ns.split('|')) { const k=norm(n); if (!(k in bt)) bt[k]=t; }
   PROMPTS[pi].t.forEach((line,tier)=>line.split(',').forEach(ans=>{
     const names = ans.split('|').map(x=>x.trim()).filter(Boolean);
     const b = names.map(n=>bt[norm(n)]).find(x=>x!==undefined);
@@ -87,7 +91,7 @@ function index(pi){
   }));
   for (const [names,tier] of EX(PROMPTS[pi].q)){
     const ns = names.split('|'); if (strip(norm(ns[0])).some(k=>map[k])) continue;
-    const free = ns.filter(n=>!strip(norm(n)).some(k=>map[k])); if (free.length) add(free, tier);
+    const free = ns.filter(n=>!strip(norm(n)).some(k=>map[k])); if (free.length) add(free, handWins ? Math.max(tier,3) : tier);
   }
   for (const [k,e] of later) if (!map[k]) map[k]=e;
   // שם משפחה שמשותף לכמה אנשים: לא מנחשים מי מהם
