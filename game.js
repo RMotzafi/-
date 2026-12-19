@@ -193,10 +193,10 @@ async function loadLearned(pis){
   await Promise.all(pis.map(async pi => { try { ADJ[pi] = learn(pi, await dbRounds(PROMPTS[pi].q)); } catch {} }));
 }
 function logRound(pi){
-  const ids = Object.keys(H.answers).filter(id=>(H.answers[id]||[]).length);
-  if (ids.length < 2) return; // משחק לבד לא מלמד כלום
+  const ids = Object.keys(H.players).filter(id=>(H.answers[id]||[]).length || (H.rej?.[id]||[]).length);
+  if (!ids.length) return;
   const ok = {}, rej = new Set();
-  for (const id of ids){ const got = new Set(); for (const raw of H.answers[id]){ const m = match0(pi,raw); if (m) got.add(m.canon); } for (const w of got) ok[w]=(ok[w]||0)+1; }
+  for (const id of ids){ const got = new Set(); for (const raw of H.answers[id]||[]){ const m = match0(pi,raw); if (m) got.add(m.canon); } for (const w of got) ok[w]=(ok[w]||0)+1; }
   for (const id of Object.keys(H.rej||{})) for (const w of H.rej[id]) rej.add(w);
   dbAdd('rounds', {q:PROMPTS[pi].q, n:ids.length, ok:Object.entries(ok).map(([w,c])=>({w,c})), rej:[...rej].slice(0,300)});
 }
