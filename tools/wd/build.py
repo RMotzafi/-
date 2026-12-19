@@ -30,6 +30,8 @@ ISRAELI=set()
 for kk in ['ilsinger','ilactor','ilwriter','ilfootballer','ilband']:
     p=W+'/'+kk+'.json'
     if os.path.exists(p): ISRAELI|={x['id'] for x in json.load(open(p))}
+REDIR=json.load(open(W+'/redir.json')) if os.path.exists(W+'/redir.json') else {}
+RDOK=lambda r: not re.search(r'[:/]|^\d+$',r) and re.search(r'[א-תA-Za-z]',r)
 PV=json.load(open(W+'/pv.json')) if os.path.exists(W+'/pv.json') else {}
 if os.path.exists(W+'/pvsum.json'): PV=json.load(open(W+'/pvsum.json'))
 OCC={'worldactor':r'שחקן|שחקנית|\bactor|\bactress',
@@ -46,7 +48,7 @@ def entries(k, minsl=0, filt=None, fix=None):
         if k in OCC:
             d=DESC.get(it['id'],{}); t=d.get('he','')+' | '+d.get('en','').lower()
             if not re.search(OCC[k],t): continue
-        names=[clean(it['l'])]+[clean(a) for a in it.get('a',[])]
+        names=[clean(it['l'])]+[clean(a) for a in it.get('a',[])]+[clean(r) for r in REDIR.get(it['id'],[]) if RDOK(r)]
         if fix: names=[fix(n) for n in names]
         names=[n for n in dict.fromkeys(names) if n and len(n)<=40 and re.search(r'[א-ת]',n)]
         if not names: continue
@@ -130,6 +132,10 @@ TP={}
 for k,(name,packs,b,mins) in T2.items():
     kk = 'vegetable' if k=='veg' else k
     if os.path.exists(f'{W}/{kk}.json'): CATS[kk]=(name,mins,None,None); TP[name]=packs
+for k,q,packs in [('hw_song','שיר ישראלי',['music','israel']),('hw_anime','אנימה',['screen']),('hw_ilsinger','זמר או זמרת',None),('hw_ilactor','שחקן או שחקנית',None),('hw_ilfilm','סרט',None),('hw_iltv','סדרה או תוכנית טלוויזיה',None),('hw_ilfoot','כדורגלן',None),('hw_rapper','ראפר או ראפרית',None)]:
+    if os.path.exists(f'{W}/{k}.json'):
+        CATS[k]=(q,0,None,None)
+        if packs: TP[q]=packs
 CATS.pop('pm',None); CATS.pop('bible',None)
 extra={}; pool={}
 for k,(q,mins,f,fix) in CATS.items():
@@ -159,14 +165,15 @@ for q in PQ:
 for q,e in pool.items():
     seen=set(); d=[]
     for x in sorted(e,key=lambda x:-x[1]):
-        if x[0][0] in seen: continue
-        seen.add(x[0][0]); d.append(x)
+        if any(n in seen for n in x[0][:2]): continue
+        seen.update(x[0]); d.append(x)
     extra[q]=tiers(d)
 # אותיות: כל הצורות לפי שכיחות
 LEX=json.load(open('/tmp/lex.json',encoding='utf8'))
 LETTERQ=['מילה שמתחילה ב-'+L for L in 'אבגדהחטכלמנסעפצקרשת']+['מילה שנגמרת ב-'+s for s in ['ון','ית','ות','ה']]
 letters={}
-js_tp='window.TOPIC_PACK='+json.dumps(TP,ensure_ascii=False,separators=(',',':'))+';\n'
+HR=json.load(open(W+'/handredir.json')) if os.path.exists(W+'/handredir.json') else {}
+js_tp='window.HREDIR='+json.dumps(HR,ensure_ascii=False,separators=(',',':'))+';\nwindow.TOPIC_PACK='+json.dumps(TP,ensure_ascii=False,separators=(',',':'))+';\n'
 js='// נוצר אוטומטית מוויקינתונים (CC0) ומ-Hspell (AGPL) עם שכיחויות CC100. לא לערוך ידנית.\nwindow.EXTRA='+json.dumps(extra,ensure_ascii=False,separators=(',',':'))+';\nwindow.LETTERQ='+json.dumps(LETTERQ,ensure_ascii=False)+';\n'+js_tp+'window.LEX='+json.dumps(','.join(LEX),ensure_ascii=False)+';\n'
 open('/home/user/-/bank.js','w',encoding='utf8').write(js)
 print('bytes',len(js.encode()))

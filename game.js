@@ -93,6 +93,9 @@ function index(pi){
     const ns = names.split('|'); if (strip(norm(ns[0])).some(k=>map[k])) continue;
     const free = ns.filter(n=>!strip(norm(n)).some(k=>map[k])); if (free.length) add(free, handWins ? Math.max(tier,3) : tier);
   }
+  // כתיבים חלופיים מההפניות של ויקיפדיה העברית: רק התאמה מדויקת, ורק אם השם לא תפוס בנושא
+  const HR = window.HREDIR || {};
+  for (const e of new Set(list.map(x=>x[2]))) for (const n of e.names) for (const r of (HR[n]||[])) for (const k of strip(norm(r))) later.push([k,e]);
   for (const [k,e] of later) if (!map[k]) map[k]=e;
   // שם משפחה שמשותף לכמה אנשים: לא מנחשים מי מהם
   const cnt={}, amb=new Set();
