@@ -64,8 +64,12 @@ function index(pi){
       list.push([k,p,e]);
     }
   };
+  // אם השם קיים גם במאגר הגדול, הנדירות נקבעת לפי המאגר (צפיות בוויקיפדיה) ולא לפי הניחוש הידני
+  const bt = {}; for (const [ns,t] of (EXTRA[PROMPTS[pi].q]||[])) for (const n of ns.split('|')) { const k=norm(n); if (!(k in bt)) bt[k]=t; }
   PROMPTS[pi].t.forEach((line,tier)=>line.split(',').forEach(ans=>{
-    const names = ans.split('|').map(x=>x.trim()).filter(Boolean); if (names.length) add(names, tier);
+    const names = ans.split('|').map(x=>x.trim()).filter(Boolean);
+    const b = names.map(n=>bt[norm(n)]).find(x=>x!==undefined);
+    if (names.length) add(names, b!==undefined ? b : tier);
   }));
   for (const [names,tier] of (EXTRA[PROMPTS[pi].q]||[])){
     const ns = names.split('|'); if (strip(norm(ns[0])).some(k=>map[k])) continue;
