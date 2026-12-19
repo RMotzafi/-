@@ -408,6 +408,6 @@ function drawFinal(){
 }
 
 // ---------- התחלה ----------
-window.__nadir = { norm, match, PROMPTS };
+window.__chips = { norm, match, PROMPTS };
 showHome();
 }
