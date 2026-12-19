@@ -65,7 +65,7 @@ const idxCache = {};
 // מפתח "צליל": אותיות שנשמעות אותו דבר נחשבות זהות (קארה = קערה)
 const vk = k => k.replace(/[וי]/g,'');
 const pk = k => k.replace(/ע/g,'א').replace(/[חק]/g,'כ').replace(/ט/g,'ת').replace(/ס/g,'ש').replace(/ו/g,'').replace(/(.)ה$/,'$1א');
-const HAND_WINS = new Set(['מקצוע','ספורט','מאכל מכל העולם','מדינה באירופה','מותג רכב']);
+const HAND_WINS = new Set(['דמות בדיונית','מקצוע','ספורט','מאכל מכל העולם','מדינה באירופה','מותג רכב']);
 function index(pi){
   if (idxCache[pi]) return idxCache[pi];
   const map = {}, pmap = {}, vmap = {}, list = [];
