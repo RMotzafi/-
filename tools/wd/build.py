@@ -45,11 +45,12 @@ def _ld(n): return json.load(open(SD+n)) if os.path.exists(SD+n) else {}
 def _rank(d):
     v=sorted((x,t) for t,x in d.items() if x); n=max(len(v)-1,1)
     return {t:i/n for i,(x,t) in enumerate(v)}
-SP=_rank(_ld('spotify.json')); YT=_rank({t:math.log1p(x) for t,x in _ld('youtube.json').items() if x})
+SING=_ld('singers_yt.json'); SINGK={'ilsinger','hw_ilsinger','worldsinger'}
+SP=_rank({clean(t):x for t,x in _ld('spotify.json').items()}); YT=_rank({clean(t):math.log1p(x) for t,x in _ld('youtube.json').items() if x})
 APPLE=[x['name'] for x in _ld('apple_il.json').get('feed',{}).get('results',[])]
 def songscore(t):
     r=[d[t] for d in (SP,YT) if t in d]
-    return 2+sum(r)/len(r) if r else None
+    return sum(r)/len(r) if r else None
 def entries(k, minsl=0, filt=None, fix=None):
     out=[]
     for it in load(k):
@@ -74,13 +75,20 @@ def entries(k, minsl=0, filt=None, fix=None):
         if k in('city','loc','cbsloc') and '-' in names[0]:
             names.append(names[0].split('-')[0].strip())
         if k=='loc' and it['id'] in CBSIDS: continue
-        if k=='hw_song' and (SP or YT):
-            ss=songscore(it['l']); sc = 3 if names[0] in APPLE or it['l'] in APPLE else (ss if ss is not None else 0.3*math.log1p(PV.get(it['id'],0))/12)
-            out.append((names, sc)); continue
         if k=='cbsloc': sc = math.log1p(it.get('pop',0)) + 0.5*math.log1p(PV.get(it['id'],0))
         elif k=='loc': sc = 0.5*math.log1p(PV.get(it['id'],0))
         else: sc = math.log1p(PV.get(it['id'],0)) + 0.15*math.log1p(it['s']) if PV else it['s']
         out.append((names, sc))
+    if k=='hw_song':
+        # שירים: לפי צפיות ביוטיוב (אחוזון); שיר שעוד לא נבדק נשאר לפי ויקיפדיה עד שייבדק
+        pv=_rank({i:sc for i,(n,sc) in enumerate(out)})
+        out=[(n, songscore(n[0]) if songscore(n[0]) is not None else pv.get(i,0)) for i,(n,sc) in enumerate(out)]
+    if k in SINGK:
+        # כל קבוצה (ישראלים / זרים) מדורגת בנפרד ורק אז מתאחדת לפי אחוזון
+        pv=_rank({i:sc for i,(n,sc) in enumerate(out)})
+        yt=_rank({i:math.log1p(SING[n[0]]) for i,(n,sc) in enumerate(out) if SING.get(n[0])})
+        out=[(n, (pv.get(i,0)+yt[i])/2 if i in yt else pv.get(i,0)) for i,(n,sc) in enumerate(out)]
+        json.dump([n[0] for n,_ in out],open(SD+f'singers_{k}.json','w'),ensure_ascii=False)
     if k=='hw_song' and APPLE:
         have={n for ns,_ in out for n in ns}
         for t in APPLE:
