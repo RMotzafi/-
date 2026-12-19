@@ -51,6 +51,8 @@ def entries(k, minsl=0, filt=None, fix=None):
         names=[n for n in dict.fromkeys(names) if n and len(n)<=40 and re.search(r'[א-ת]',n)]
         if not names: continue
         if 'club' in k and BAD_CLUB.search(names[0]): continue
+        if k in ('moshav','kibbutz') and it['id'] not in CBSIDS: continue
+        if k=='website' and (':' in names[0] or names[0].startswith('ויקי') or names[0].startswith('ויקימדיה')): continue
         if filt and not filt(names[0]): continue
         # מקפים: גם החלק הראשון ("מודיעין-מכבים-רעות" -> "מודיעין")
         if k in('capital','worldcity','bigcity','europe','country'):
@@ -83,14 +85,14 @@ CATS={ # key: (prompt, minsitelinks, filter, fix, merge-with-existing-prompt)
  'country':('מדינה',0,None,None),
  'europe':('מדינה באירופה',0,None,None),
  'capital':('עיר בירה',40,None,None),
- 'ilsinger':('שם של זמר או זמרת ישראלים',0,None,None),
- 'ilactor':('שחקן או שחקנית ישראלים',0,None,None),
- 'ilfootballer':('כדורגלן ישראלי',3,None,None),
- 'ilband':('להקה ישראלית',0,None,None),
- 'iltv':('סדרה או תוכנית בטלוויזיה הישראלית',0,None,None),
- 'ilfilm':('סרט ישראלי',2,None,None),
- 'ilclub':('קבוצת כדורגל ישראלית',2,None,None),
- 'ilwriter':('סופר או משורר ישראלי',0,None,None),
+ 'ilsinger':('זמר או זמרת',0,None,None),
+ 'ilactor':('שחקן או שחקנית',0,None,None),
+ 'ilfootballer':('כדורגלן',3,None,None),
+ 'ilband':('להקה',0,None,None),
+ 'iltv':('סדרה או תוכנית טלוויזיה',0,None,None),
+ 'ilfilm':('סרט',2,None,None),
+ 'ilclub':('קבוצת כדורגל',2,None,None),
+ 'ilwriter':('סופר או משורר',0,None,None),
  'carbrand':('מותג רכב',20,lambda n:not re.match(r'^(קבוצת|חברת|תאגיד)',n),lambda n:CAR_SUFFIX.sub('',n)),
  'sport':('ספורט',0,None,None),
  'dish':('מאכל מכל העולם',3,None,None),
@@ -100,20 +102,20 @@ CATS={ # key: (prompt, minsitelinks, filter, fix, merge-with-existing-prompt)
  'dogbreed':('גזע כלב',0,None,None),
  'pm':('ראש ממשלה של ישראל',0,None,None),
  'bible':('דמות מהתנ"ך',0,None,None),
- 'worldsinger':('זמר או זמרת מחו"ל',0,None,None),
- 'worldactor':('שחקן או שחקנית מחו"ל',0,None,None),
- 'worldfootballer':('כדורגלן מחו"ל',0,None,None),
+ 'worldsinger':('זמר או זמרת',0,None,None),
+ 'worldactor':('שחקן או שחקנית',0,None,None),
+ 'worldfootballer':('כדורגלן',0,None,None),
  'nba':('שחקן כדורסל',0,None,None),
  'worldcity':('עיר בעולם',0,None,None),
- 'worldtv':('סדרת טלוויזיה מחו"ל',0,None,None),
- 'worldfilm':('סרט מחו"ל',0,None,None),
- 'worldband':('להקה מחו"ל',0,None,None),
+ 'worldtv':('סדרה או תוכנית טלוויזיה',0,None,None),
+ 'worldfilm':('סרט',0,None,None),
+ 'worldband':('להקה',0,None,None),
  'brand':('מותג',0,None,None),
  'animal':('חיה',0,None,None),
- 'worldclub':('קבוצת כדורגל מחו"ל',0,None,None),
+ 'worldclub':('קבוצת כדורגל',0,None,None),
  'painter':('צייר מפורסם',0,None,None),
  'scientist':('מדען מפורסם',0,None,None),
- 'writer':('סופר מחו"ל',0,None,None),
+ 'writer':('סופר או משורר',0,None,None),
  'composer':('מלחין',0,None,None),
  'mountain':('הר',0,None,None),
  'island':('אי',0,None,None),
@@ -123,6 +125,12 @@ CATS={ # key: (prompt, minsitelinks, filter, fix, merge-with-existing-prompt)
  'superhero':('דמות בדיונית',0,None,None),
  'element':('יסוד כימי',0,None,None),
 }
+import sys; sys.path.insert(0,'/tmp/wdscripts'); from topics2 import T as T2
+TP={}
+for k,(name,packs,b,mins) in T2.items():
+    kk = 'vegetable' if k=='veg' else k
+    if os.path.exists(f'{W}/{kk}.json'): CATS[kk]=(name,mins,None,None); TP[name]=packs
+CATS.pop('pm',None); CATS.pop('bible',None)
 extra={}; pool={}
 for k,(q,mins,f,fix) in CATS.items():
     e=entries(k,mins,f,fix)
@@ -158,6 +166,7 @@ for q,e in pool.items():
 LEX=json.load(open('/tmp/lex.json',encoding='utf8'))
 LETTERQ=['מילה שמתחילה ב-'+L for L in 'אבגדהחטכלמנסעפצקרשת']+['מילה שנגמרת ב-'+s for s in ['ון','ית','ות','ה']]
 letters={}
-js='// נוצר אוטומטית מוויקינתונים (CC0) ומ-Hspell (AGPL) עם שכיחויות CC100. לא לערוך ידנית.\nwindow.EXTRA='+json.dumps(extra,ensure_ascii=False,separators=(',',':'))+';\nwindow.LETTERQ='+json.dumps(LETTERQ,ensure_ascii=False)+';\nwindow.LEX='+json.dumps(','.join(LEX),ensure_ascii=False)+';\n'
+js_tp='window.TOPIC_PACK='+json.dumps(TP,ensure_ascii=False,separators=(',',':'))+';\n'
+js='// נוצר אוטומטית מוויקינתונים (CC0) ומ-Hspell (AGPL) עם שכיחויות CC100. לא לערוך ידנית.\nwindow.EXTRA='+json.dumps(extra,ensure_ascii=False,separators=(',',':'))+';\nwindow.LETTERQ='+json.dumps(LETTERQ,ensure_ascii=False)+';\n'+js_tp+'window.LEX='+json.dumps(','.join(LEX),ensure_ascii=False)+';\n'
 open('/home/user/-/bank.js','w',encoding='utf8').write(js)
 print('bytes',len(js.encode()))
