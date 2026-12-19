@@ -143,8 +143,7 @@ function hostSave(){ store.set('ndrn-host', {H, at:Date.now()}); }
 function pub(){
   const p = {};
   for (const [id,x] of Object.entries(H.players)) p[id] = {name:x.name, joined:x.joined||0, score:x.score, gain:x.gain||0, on:x.on, n:(H.answers[id]||[]).length, done:!!H.done[id]};
-  return { t:'state', phase:H.phase, code:H.code, host:H.host, players:p, set:H.set, round:H.round, rk:H.rk, pi:H.order[H.round], endsAt:H.endsAt, now:Date.now(),
-    review: H.phase==='review' ? H.review : null, results: (H.phase==='reveal'||H.phase==='final') ? H.results : null };
+  return { t:'state', phase:H.phase, code:H.code, host:H.host, players:p, set:H.set, round:H.round, rk:H.rk, pi:H.order[H.round], startsAt:H.startsAt, endsAt:H.endsAt, nextAt:H.nextAt, now:Date.now(), best:H.phase==='final'?H.best:null, results: (H.phase==='reveal'||H.phase==='final') ? H.results : null };
 }
 function hostPush(){ hostSave(); const s=pub(); hnet && hnet.all(s); onState(s); if (H.phase==='round') pushSplits(); }
 // כמה שחקנים כתבו כל מילה, נשלח לכל שחקן רק על המילים שלו
@@ -171,8 +170,9 @@ function hostMsg(cid, m){
     hostPush(); return;
   }
   if (!H.players[id]) return;
-  if (m.t==='ans' && H.phase==='round' && m.rk===H.rk && Array.isArray(m.list)){
-    H.answers[id] = m.list.slice(0,80).map(x=>String(x).slice(0,40));
+  if (m.t==='ans' && H.phase==='round' && m.rk===H.rk && Array.isArray(m.list) && Date.now() < H.endsAt + 1500){
+    const pi = H.order[H.round];
+    H.answers[id] = m.list.slice(0,120).map(x=>String(x).slice(0,40)).filter(x=>match(pi,x));
     hostPush(); return;
   }
   if (m.t==='done' && H.phase==='round' && m.rk===H.rk){ H.done[id]=true; hostPush(); return; }
@@ -180,9 +180,7 @@ function hostMsg(cid, m){
   // פעולות מארח
   if (m.t==='set' && H.phase==='lobby'){ H.set = {...H.set, ...m.set}; hostPush(); }
   if (m.t==='start' && (H.phase==='lobby')) startGame();
-  if (m.t==='rule' && H.phase==='review'){ const r=H.review.find(x=>x.k===m.k); if (r){ r.tier = m.tier; hostPush(); } }
-  if (m.t==='reviewed' && H.phase==='review') scoreRound();
-  if (m.t==='next' && H.phase==='reveal'){ if (H.round+1 >= H.set.rounds){ H.phase='final'; hostPush(); } else startRound(H.round+1); }
+  if (m.t==='next' && H.phase==='reveal') nextRound();
   if (m.t==='again' && H.phase==='final'){ for (const p of Object.values(H.players)){ p.score=0; p.gain=0; } H.phase='lobby'; H.round=0; H.results=null; hostPush(); }
   if (m.t==='kick' && H.phase!=='round'){ delete H.players[m.who]; hostPush(); }
 }
@@ -194,39 +192,42 @@ function pickOrder(n){
   for (let i=pool.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [pool[i],pool[j]]=[pool[j],pool[i]]; }
   const out = pool.slice(0,n); store.set('ndrn-used', [...(store.get('ndrn-used')||[]), ...out]); return out;
 }
-function startGame(){ H.order = pickOrder(H.set.rounds); for (const p of Object.values(H.players)){ p.score=0; p.gain=0; } startRound(0); }
+function startGame(){ H.order = pickOrder(H.set.rounds); H.best=null; for (const p of Object.values(H.players)){ p.score=0; p.gain=0; } startRound(0); }
+const READY = 3500, NEXT = 20000;
 function startRound(r){
-  H.round=r; H.rk=rid(6); H.phase='round'; H.answers={}; H.done={}; H.review=[]; H.results=null;
-  H.endsAt = Date.now() + H.set.secs*1000 + 1500;
+  H.round=r; H.rk=rid(6); H.phase='round'; H.answers={}; H.done={}; H.results=null;
+  H.startsAt = Date.now() + READY;
+  H.endsAt = H.startsAt + H.set.secs*1000 + 800;
   hostPush();
 }
-function endRound(){
-  const pi = H.order[H.round], unk = {};
-  for (const [id,list] of Object.entries(H.answers)) for (const raw of list){
-    if (match(pi,raw)) continue; const k=norm(raw); if (!k) continue;
-    (unk[k] ||= {k, w:raw, by:[], tier:-1}); if (!unk[k].by.includes(id)) unk[k].by.push(id);
-  }
-  H.review = [];
-  scoreRound();
-}
+function nextRound(){ if (H.round+1 >= H.set.rounds){ H.phase='final'; hostPush(); } else startRound(H.round+1); }
 function scoreRound(){
   const pi = H.order[H.round], g = {};
-  const rule = Object.fromEntries(H.review.map(r=>[r.k,r.tier]));
   for (const [id,list] of Object.entries(H.answers)) for (const raw of list){
-    const m = match(pi,raw); let key, w, tier;
-    if (m){ key='m:'+m.canon; w=m.canon; tier=m.tier; }
-    else { const k=norm(raw); if (!(rule[k]>=0)) continue; key='u:'+k; w=raw; tier=rule[k]; }
-    (g[key] ||= {w, tier, by:[]}); if (!g[key].by.includes(id)) g[key].by.push(id);
+    const m = match(pi,raw); if (!m) continue;
+    (g[m.canon] ||= {w:m.canon, tier:m.tier, by:[]}); if (!g[m.canon].by.includes(id)) g[m.canon].by.push(id);
   }
   const items = Object.values(g).map(x=>({...x, pts: Math.round(TIERS[x.tier].p / x.by.length)}));
   items.sort((a,b)=>b.pts-a.pts || b.tier-a.tier);
   const top = items.length ? items[0].pts : 0;
-  const gain = {};
-  for (const it of items){ it.top = it.pts===top && top>0; for (const id of it.by) gain[id]=(gain[id]||0)+it.pts; }
-  const topIds = new Set(items.filter(i=>i.top).flatMap(i=>i.by));
-  for (const id of topIds) gain[id]=(gain[id]||0)+500;
+  const gain = {}, solo = {}, jinx = {};
+  for (const it of items){ it.top = it.pts===top && top>0;
+    for (const id of it.by){ gain[id]=(gain[id]||0)+it.pts; if (it.by.length>1) jinx[id]=(jinx[id]||0)+1; else solo[id]=(solo[id]||0)+1; } }
+  for (const it of items.filter(i=>i.top)) for (const id of it.by) gain[id]=(gain[id]||0)+500;
   for (const [id,p] of Object.entries(H.players)){ p.gain = gain[id]||0; p.score += p.gain; }
-  H.results = {items, topIds:[...topIds]};
+  // מילים נפוצות שאף אחד לא כתב
+  const missed = PROMPTS[pi].t[0].split(',').map(x=>x.split('|')[0]).filter(w=>!g[w]);
+  for (let i=missed.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [missed[i],missed[j]]=[missed[j],missed[i]]; }
+  // תארים
+  const awards = [];
+  const most = (o,min) => { const e=Object.entries(o).sort((a,b)=>b[1]-a[1]); return e.length && e[0][1]>=min && (e.length<2 || e[0][1]>e[1][1]) ? e[0] : null; };
+  const s1 = most(solo,2); if (s1) awards.push({id:s1[0], t:'זאב בודד', d:`${s1[1]} תשובות בלי ג'ינקס`});
+  const j1 = most(jinx,2); if (j1) awards.push({id:j1[0], t:'חושב כמו כולם', d:`${j1[1]} ג'ינקסים`});
+  const mine = {};
+  for (const id of Object.keys(H.players)) mine[id] = items.filter(i=>i.by.includes(id)).map(i=>({w:i.w,tier:i.tier,pts:i.pts,n:i.by.length}));
+  if (items[0] && (!H.best || items[0].pts > H.best.pts)) H.best = {...items[0], q:PROMPTS[pi].q};
+  H.results = {items, missed:missed.slice(0,3), awards, mine};
+  H.nextAt = Date.now() + NEXT;
   H.phase='reveal'; hostPush();
 }
 setInterval(()=>{
@@ -234,13 +235,12 @@ setInterval(()=>{
   if (H.phase==='round'){
     const on = Object.entries(H.players).filter(([,p])=>p.on);
     const allDone = on.length && on.every(([id])=>H.done[id]);
-    if (Date.now() > H.endsAt + 1200 || allDone){ setTimeout(()=>{ if(H.phase==='round') endRound(); }, allDone?600:0); return; }
-    if (H.dirty){ H.dirty=false; hostPush(); }
-  }
+    if (Date.now() > H.endsAt + 600 || allDone){ setTimeout(()=>{ if(H.phase==='round') scoreRound(); }, allDone?600:0); }
+  } else if (H.phase==='reveal' && Date.now() > H.nextAt) nextRound();
 }, 700);
 
 function becomeHost(code, resume){
-  H = resume || { code, host:me.id, phase:'lobby', players:{}, set:{rounds:5, secs:60}, round:0, order:[], answers:{}, done:{}, review:[], results:null };
+  H = resume || { code, host:me.id, phase:'lobby', players:{}, set:{rounds:5, secs:45}, round:0, order:[], answers:{}, done:{}, results:null };
   for (const p of Object.values(H.players)) p.on = false;
   setStatus('פותח חדר…');
   hnet = hostNet(code, hostMsg, hostClose, () => {
@@ -309,13 +309,12 @@ function onState(s){
   if (key !== view){ view = key; draw(); } else update();
 }
 function draw(){
-  const f = {lobby:drawLobby, round:drawRound, review:drawReview, reveal:drawReveal, final:drawFinal}[S.phase];
+  const f = {lobby:drawLobby, round:drawRound, reveal:drawReveal, final:drawFinal}[S.phase];
   f && f();
 }
 function update(){
   if (S.phase==='lobby') drawLobby();
   else if (S.phase==='round') updRound();
-  else if (S.phase==='review') drawReview();
 }
 const players = () => Object.entries(S.players).map(([id,p])=>({id,...p}));
 function plistHTML(extra){
@@ -341,86 +340,94 @@ function drawLobby(){
   }
 }
 let timerT;
+const fmt = n => Math.round(n).toLocaleString('he-IL');
+const hnow = () => Date.now() + clockOff;
+const left = () => S ? Math.max(0, (S.endsAt - hnow())/1000) : 0;
+const started = () => S && hnow() >= S.startsAt;
 function drawRound(){
-  const P = PROMPTS[S.pi];
+  const P = PROMPTS[S.pi], hint = P.t[0].split(',')[0].split('|')[0];
   app().innerHTML = `
   <div class="card">
     <div class="rnd">סבב ${S.round+1} מתוך ${S.set.rounds}</div>
     <h1 class="prompt">${esc(P.q)}</h1>
-    <div class="timer" id="tm"><i></i></div><div class="tnum" id="tn"></div>
-    <form id="af" class="row" autocomplete="off"><input type="text" id="ai" maxlength="40" placeholder="כתוב תשובה ולחץ Enter" enterkeyhint="send" autocomplete="off" autocorrect="off" spellcheck="false"><button class="btn y" style="flex:0 0 auto;width:auto;margin:0;padding:0 18px">הוסף</button></form>
-    <ul class="alist" id="al"></ul>
-    <p class="hint">אם עוד מישהו כתב את אותה מילה, הניקוד מתחלק ומתעדכן כאן מיד.</p>
-    <button class="btn ghost" id="dn">סיימתי</button>
+    <div class="rnd">(למשל: ${esc(hint)}…)</div>
+    <div id="cd" class="cdown"></div>
+    <div id="play" class="hide">
+      <div class="timer" id="tm"><i></i></div><div class="tnum" id="tn"></div>
+      <form id="af" class="row" autocomplete="off"><input type="text" id="ai" maxlength="40" placeholder="כתוב תשובה ולחץ Enter" enterkeyhint="send" autocomplete="off" autocorrect="off" spellcheck="false"><button class="btn y" style="flex:0 0 auto;width:auto;margin:0;padding:0 18px">שלח</button></form>
+      <div class="msg" id="am"></div>
+      <ul class="mine" id="al"></ul>
+      <button class="btn ghost" id="dn">סיימתי</button>
+    </div>
   </div>
   <div class="card"><h3>מי כותב</h3><div id="pp"></div></div>`;
   $('#af').onsubmit = e => {
-    e.preventDefault(); const inp=$('#ai'); const v=inp.value.trim(); inp.value=''; inp.focus();
-    if (!v || left()<=0) return;
-    const k = norm(v), m = match(S.pi, v);
-    if (myAns.some(a => norm(a)===k || (m && match(S.pi,a)?.canon===m.canon))){ toast(m?`כבר כתבת ${m.canon}`:'כבר כתבת את זה'); return; }
+    e.preventDefault(); const inp=$('#ai'), msg=$('#am'); const v=inp.value.trim(); inp.focus();
+    if (!v || left()<=0 || !started()) return;
+    const m = match(S.pi, v);
+    if (!m){ msg.textContent = `"${v}" לא ברשימה`; msg.className='msg bad'; return; }
+    if (myAns.some(a => match(S.pi,a)?.canon===m.canon)){ inp.value=''; msg.textContent=`כבר כתבת ${m.canon}`; msg.className='msg'; return; }
+    inp.value=''; msg.textContent = m.canon!==v ? `נספר כ: ${m.canon}` : ''; msg.className='msg';
     myAns.push(v); drawAnswers(); act('ans',{rk:S.rk, list:myAns});
   };
+  $('#ai').oninput = () => { $('#am').textContent=''; };
   $('#dn').onclick = () => { act('done',{rk:S.rk}); $('#dn').disabled=true; $('#dn').textContent='מחכים לשאר…'; };
   drawAnswers(); updRound();
-  setTimeout(()=>$('#ai')?.focus(), 50);
-  clearInterval(timerT); timerT = setInterval(tick, 250); tick();
+  clearInterval(timerT); timerT = setInterval(tick, 200); tick();
 }
-const left = () => S ? Math.max(0, (S.endsAt - (Date.now()+clockOff))/1000) : 0;
 function tick(){
   if (!S || S.phase!=='round'){ clearInterval(timerT); return; }
-  const l = left(), tot = S.set.secs, el=$('#tm'); if(!el) return;
+  const cd=$('#cd'), play=$('#play'); if(!cd) return;
+  if (!started()){ cd.textContent = Math.ceil((S.startsAt-hnow())/1000) || 1; return; }
+  if (play.classList.contains('hide')){ cd.remove(); play.classList.remove('hide'); $('#ai').focus(); }
+  const l = left(), tot = S.set.secs, el=$('#tm');
   el.firstChild.style.width = Math.min(100, l/tot*100) + '%';
   el.classList.toggle('low', l<10);
   $('#tn').textContent = l>0 ? Math.ceil(l) : 'נגמר הזמן!';
-  if (l<=0){ $('#ai').disabled = true; }
+  if (l<=0) $('#ai').disabled = true;
 }
 function drawAnswers(){
   const al = $('#al'); if (!al || !S) return;
-  al.innerHTML = myAns.map((a,i)=>{ const m=match(S.pi,a);
-    const n = split[m?.canon]||1, P = m ? TIERS[m.tier].p : 0;
-    return m ? `<li style="background:${TIERS[m.tier].c};color:#fff">${esc(m.canon)} · ${n>1?`<s style="opacity:.7">${P.toLocaleString('he-IL')}</s> ${Math.round(P/n).toLocaleString('he-IL')} <span class="jinx">ג'ינקס ×${n}</span>`:P.toLocaleString('he-IL')}<button data-i="${i}" aria-label="מחק" style="color:#fff">×</button></li>`
-             : `<li class="no">${esc(a)} · לא ברשימה<button data-i="${i}" aria-label="מחק">×</button></li>`; }).join('');
-  al.querySelectorAll('button').forEach(b=>b.onclick=()=>{ if(left()<=0) return; myAns.splice(+b.dataset.i,1); drawAnswers(); act('ans',{rk:S.rk,list:myAns}); });
+  al.innerHTML = myAns.map(a=>match(S.pi,a)).filter(Boolean).reverse().map(m=>{
+    const n = split[m.canon]||1, P = TIERS[m.tier].p;
+    return `<li style="--c:${TIERS[m.tier].c}"><span class="w">${esc(m.canon)}${n>1?`<span class="jinx">ג'ינקס ×${n}</span>`:''}</span><span class="chip" style="background:${TIERS[m.tier].c}">${TIERS[m.tier].n}</span><span class="p">${n>1?`<s>${fmt(P)}</s> `:''}${fmt(P/n)}</span></li>`; }).join('');
 }
 function updRound(){
   const pp=$('#pp'); if(!pp) return;
   pp.innerHTML = plistHTML(p=>`<span class="mut">${p.done?'סיים ✓':p.n+' תשובות'}</span>`);
 }
-function drawReview(){
-  const name = id => esc(S.players[id]?.name||'?');
-  const host = isHost();
-  const opts = r => [[-1,'לא מתקבל'],[1,'מוכר'],[3,'נדיר']].map(([t,l])=>`<button class="opt ${r.tier===t?'on':''}" data-k="${esc(r.k)}" data-t="${t}" ${host?'':'disabled'}>${l}</button>`).join('');
-  app().innerHTML = `
-  <div class="card"><h2>תשובות שלא במאגר</h2>
-  <p class="mut">${host?'תחליט אם כל תשובה נכונה, ואם כן, כמה היא נדירה.':'המארח בודק אותן עכשיו…'}</p>
-  <ul class="res rev">${S.review.map(r=>`<li><div><div class="w">${esc(r.w)}</div><div class="who">${r.by.map(name).join(', ')}</div></div><div class="opts">${opts(r)}</div></li>`).join('')}</ul>
-  ${host?'<button class="btn y" id="ok">סיימתי לבדוק, תראה תוצאות</button>':''}</div>`;
-  if (host){
-    app().querySelectorAll('.opt').forEach(b=>b.onclick=()=>act('rule',{k:b.dataset.k,tier:+b.dataset.t}));
-    $('#ok').onclick = () => act('reviewed');
-  }
-}
 function boardHTML(withGain){
-  return `<ol class="board">${players().sort((a,b)=>b.score-a.score).map(p=>`<li class="${p.id===me.id?'me':''}"><span class="n">${esc(p.name)}</span>${withGain&&p.gain?`<span class="g">+${p.gain.toLocaleString('he-IL')}</span>`:''}<span class="s">${p.score.toLocaleString('he-IL')}</span></li>`).join('')}</ol>`;
+  return `<ol class="board">${players().sort((a,b)=>b.score-a.score).map(p=>`<li class="${p.id===me.id?'me':''}"><span class="n">${esc(p.name)}</span>${withGain&&p.gain?`<span class="g">+${fmt(p.gain)}</span>`:''}<span class="s">${fmt(p.score)}</span></li>`).join('')}</ol>`;
 }
+const PLACES = ['ראשון','שני','שלישי'];
+let nextT;
 function drawReveal(){
   const R = S.results, name = id => esc(S.players[id]?.name||'?'), last = S.round+1>=S.set.rounds;
+  const mine = R.mine[me.id] || [], myGain = S.players[me.id]?.gain || 0;
   app().innerHTML = `
-  <div class="card"><div class="rnd">סבב ${S.round+1} · ${esc(PROMPTS[S.pi].q)}</div><h2 style="text-align:center;margin:4px 0 12px">התשובות</h2>
-  ${R.items.length ? `<ul class="res">${R.items.map(it=>`<li style="--c:${TIERS[it.tier].c}"><div class="h"><span class="w">${esc(it.w)}${it.by.length>1?'<span class="jinx">ג\'ינקס ×'+it.by.length+'</span>':''}${it.top?'<span class="top1">הכי שווה +500</span>':''}</span><span class="p">${it.pts.toLocaleString('he-IL')}</span></div><div class="who">${TIERS[it.tier].n} · ${it.by.map(name).join(', ')}</div></li>`).join('')}</ul>` : '<p class="mut">אף אחד לא כתב תשובה שהתקבלה.</p>'}
+  <div class="card"><div class="rnd">סבב ${S.round+1} מתוך ${S.set.rounds} · ${esc(PROMPTS[S.pi].q)}</div>
+  ${R.awards.map(a=>`<div class="award"><b>${esc(a.t)}</b> · ${name(a.id)} · <span class="mut">${esc(a.d)}</span></div>`).join('')}
+  <h2 style="margin:10px 0">התשובות הכי שוות</h2>
+  ${R.items.length ? `<ul class="res">${R.items.slice(0,3).map((it,i)=>`<li style="--c:${TIERS[it.tier].c}"><div class="h"><span class="w"><span class="mut" style="font-weight:500">${PLACES[i]} · </span>${esc(it.w)}${it.by.length>1?`<span class="jinx">ג'ינקס ×${it.by.length}</span>`:''}${it.top?'<span class="top1">+500 הכי שווה</span>':''}</span><span class="p">${fmt(it.pts)}</span></div><div class="who">${TIERS[it.tier].n} · ${it.by.map(name).join(', ')}</div></li>`).join('')}</ul>` : '<p class="mut">הקדרה נשארה ריקה. אף אחד לא כתב כלום!</p>'}
+  ${R.missed.length ? `<p class="hint">אף אחד לא כתב: <b>${R.missed.map(esc).join(', ')}</b></p>` : ''}
   </div>
-  <div class="card"><h3>טבלה</h3>${boardHTML(true)}
-  ${isHost()?`<button class="btn y" id="nx">${last?'לתוצאות הסופיות':'לסבב הבא'}</button>`:'<p class="hint">מחכים למארח…</p>'}</div>`;
+  <div class="card"><h3>טבלה</h3>${boardHTML(true)}</div>
+  <div class="card"><h3>התשובות שלך</h3>
+  ${mine.length ? `<ul class="mine">${mine.map(m=>`<li style="--c:${TIERS[m.tier].c}"><span class="w">${esc(m.w)}${m.n>1?`<span class="jinx">ג'ינקס ×${m.n}</span>`:''}</span><span class="chip" style="background:${TIERS[m.tier].c}">${TIERS[m.tier].n}</span><span class="p">${fmt(m.pts)}</span></li>`).join('')}${R.items.some(i=>i.top&&i.by.includes(me.id))?'<li><span class="w">בונוס הכי שווה</span><span class="p">+500</span></li>':''}</ul><p class="hint">סה"כ בסבב: <b>${fmt(myGain)}</b></p>` : '<p class="mut">אין לך תשובות בסבב הזה.</p>'}
+  </div>
+  <div class="bar"><span id="nx-t" class="mut"></span>${isHost()?`<button class="btn y" id="nx">${last?'לתוצאות הסופיות':'לסבב הבא'}</button>`:''}</div>`;
   if (isHost()) $('#nx').onclick = () => act('next');
+  clearInterval(nextT); const t = () => { const el=$('#nx-t'); if(!el||S.phase!=='reveal'){clearInterval(nextT);return} el.textContent = `${last?'תוצאות סופיות':'הסבב הבא'} בעוד ${Math.max(0,Math.ceil((S.nextAt-hnow())/1000))} שנ׳`; };
+  nextT = setInterval(t, 250); t();
 }
 function drawFinal(){
   const ps = players().sort((a,b)=>b.score-a.score), w = ps[0];
-  const winners = ps.filter(p=>p.score===w.score);
+  const winners = ps.filter(p=>p.score===w.score), B = S.best, name = id => esc(S.players[id]?.name||'?');
   app().innerHTML = `
-  <div class="card" style="text-align:center"><div class="mut">המנצח${winners.length>1?'ים':''}</div><h1 class="win">${winners.map(p=>esc(p.name)).join(' ו')}</h1><div class="tnum">${w.score.toLocaleString('he-IL')} נקודות</div></div>
+  <div class="card" style="text-align:center"><div class="mut">המשחק נגמר</div><h1 class="win">${winners.map(p=>esc(p.name)).join(' ו')} ${winners.length>1?'ניצחו':'ניצח'}!</h1><div class="tnum">${fmt(w.score)} נקודות</div></div>
+  ${B ? `<div class="card"><h3>תשובת המשחק</h3><ul class="res" style="margin-top:8px"><li style="--c:${TIERS[B.tier].c}"><div class="h"><span class="w">${esc(B.w)}</span><span class="p">${fmt(B.pts)}</span></div><div class="who">${TIERS[B.tier].n} · ${B.by.map(name).join(', ')} · ${esc(B.q)}</div></li></ul></div>` : ''}
   <div class="card"><h3>טבלה סופית</h3>${boardHTML(false)}
-  ${isHost()?'<button class="btn y" id="ag">עוד משחק עם אותם שחקנים</button>':'<p class="hint">המארח יכול לפתוח משחק נוסף.</p>'}</div>`;
+  ${isHost()?'<button class="btn y" id="ag">עוד משחק</button>':'<p class="hint">המארח יכול לפתוח משחק נוסף.</p>'}</div>`;
   if (isHost()) $('#ag').onclick = () => act('again');
 }
 
