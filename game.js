@@ -186,6 +186,7 @@ function clientNet(code, onMsg, onOpen, onDrop, onFail){
 
 // ---------- מצב ----------
 const me = store.get('ndrn-me') || { id: rid(10), name:'' };
+if (typeof me.av!=='number') me.av = Math.floor(Math.random()*ART.count);
 if (LOCAL){ try { me.id = sessionStorage.getItem('ndrn-tab') || rid(10); sessionStorage.setItem('ndrn-tab', me.id); } catch { me.id = rid(10); } }
 else store.set('ndrn-me', me);
 let S = null;          // המצב הציבורי האחרון שהתקבל
@@ -204,7 +205,7 @@ const connPid = {};
 function hostSave(){ store.set('ndrn-host', {H, at:Date.now()}); }
 function pub(){
   const p = {};
-  for (const [id,x] of Object.entries(H.players)) p[id] = {name:x.name, joined:x.joined||0, score:x.score, gain:x.gain||0, on:x.on, n:(H.answers[id]||[]).length, done:!!H.done[id]};
+  for (const [id,x] of Object.entries(H.players)) p[id] = {name:x.name, av:x.av|0, joined:x.joined||0, score:x.score, gain:x.gain||0, on:x.on, n:(H.answers[id]||[]).length, done:!!H.done[id]};
   return { t:'state', phase:H.phase, code:H.code, host:H.host, players:p, set:H.set, round:H.round, rk:H.rk, pi:H.order[H.round], startsAt:H.startsAt, endsAt:H.endsAt, nextAt:H.nextAt, now:Date.now(), best:H.phase==='final'?H.best:null, results: (H.phase==='reveal'||H.phase==='final') ? H.results : null };
 }
 function hostPush(){ hostSave(); const s=pub(); hnet && hnet.all(s); onState(s); if (H.phase==='round') pushSplits(); }
@@ -223,10 +224,10 @@ function hostMsg(cid, m){
   if (!m || typeof m!=='object' || typeof m.id!=='string') return;
   const id = m.id.slice(0,20);
   if (m.t==='join'){
-    const name = String(m.name||'').trim().slice(0,16) || 'שחקן';
+    const name = String(m.name||'').trim().slice(0,16) || 'שחקן', av = (m.av|0)%ART.count;
     const p = H.players[id];
-    if (p){ p.on = true; p.name = name; }
-    else H.players[id] = {name, score:0, on:true, joined:Date.now()};
+    if (p){ p.on = true; p.name = name; p.av = av; }
+    else H.players[id] = {name, av, score:0, on:true, joined:Date.now()};
     if (cid) connPid[cid] = id;
     if (cid) hnet.send(cid, {t:'mine', rk:H.phase==='round'?H.rk:null, list:H.answers[id]||[]});
     hostPush(); return;
@@ -311,7 +312,7 @@ function becomeHost(code, resume){
     setStatus('מארח · '+code);
     location.hash = code;
     net = { send: d => hostMsg(null, d) };
-    hostMsg(null, {t:'join', id:me.id, name:me.name});
+    hostMsg(null, {t:'join', id:me.id, name:me.name, av:me.av});
   }, err => { H=null; hnet=null; showHome(err); });
 }
 
@@ -323,7 +324,7 @@ function joinRoom(code){
     if (m.t==='state') onState(m);
     if (m.t==='split') onSplit(m);
     if (m.t==='mine' && m.rk){ myRound = m.rk; myAns = m.list.slice(); drawAnswers(); }
-  }, api => { setStatus('מחובר · '+code); location.hash = code; api.send({t:'join', id:me.id, name:me.name}); },
+  }, api => { setStatus('מחובר · '+code); location.hash = code; api.send({t:'join', id:me.id, name:me.name, av:me.av}); },
   () => setStatus('מתחבר מחדש…'),
   err => { net=null; showHome(err); });
 }
@@ -332,7 +333,11 @@ function act(t, extra){ net && net.send({t, id:me.id, ...extra}); }
 // ---------- מסכים ----------
 const app = () => $('#app');
 const isHost = () => S && S.host===me.id;
-const tierChip = t => `<span class="chip" style="background:${TIERS[t].c}">${TIERS[t].n} · ${TIERS[t].p.toLocaleString('he-IL')}</span>`;
+const fryImg = t => `<img class="px" src="${ART.fries(t)}" alt="">`;
+const tierChip = t => `<span class="chip" style="--c:${TIERS[t].c}">${fryImg(t)}${TIERS[t].n}</span>`;
+const tierCard = t => `<div class="tc">${fryImg(t)}<span>${TIERS[t].n}</span><span class="num">${TIERS[t].p}</span></div>`;
+const avImg = (av, cls='ava') => `<img class="px ${cls}" src="${ART.animal(av|0)}" alt="">`;
+const pAv = id => avImg(S.players[id]?.av|0);
 
 function showHome(err){
   view='home'; S=null;
@@ -341,14 +346,16 @@ function showHome(err){
   const canResume = saved && saved.H && Date.now()-saved.at < 3*3600e3 && saved.H.host===me.id;
   setStatus(LOCAL ? 'מצב בדיקה מקומי' : 'לא מחובר');
   app().innerHTML = `
-  <div class="hero"><h1>התשובה הכי <b>נדירה</b> מנצחת</h1>
+  <div class="hero"><div class="parade">${[0,2,4,3,7,8].map(i=>avImg(i,'')).join('')}</div><h1>התשובה הכי <b>נדירה</b> מנצחת</h1>
   <p>מקבלים נושא, כותבים כמה שיותר תשובות לפני שהזמן נגמר. תשובה שכולם חושבים עליה שווה מעט, תשובה נדירה שווה הרבה. וכתבתם אותו דבר כמו חבר? <b>ג'ינקס</b>, מתחלקים בנקודות.</p>
-  <div class="tiers">${TIERS.map((_,i)=>tierChip(i)).join('')}</div></div>
+  <div class="tiers">${TIERS.map((_,i)=>tierCard(i)).join('')}</div></div>
   <div class="card">
     <label for="nm">איך קוראים לך?</label>
     <input type="text" id="nm" maxlength="16" autocomplete="nickname" value="${esc(me.name)}" placeholder="השם שיופיע לחברים">
+    <label>בחרו דמות</label>
+    <div class="avs" id="avs">${ART.animals.map(a=>`<button type="button" class="av ${a.i===me.av?'on':''}" data-i="${a.i}" aria-label="${a.n}" title="${a.n}">${avImg(a.i,'')}</button>`).join('')}</div>
     <label for="cd">קוד חדר</label>
-    <input type="text" id="cd" maxlength="4" autocomplete="off" value="${esc(code)}" placeholder="4 אותיות באנגלית" style="direction:ltr;text-align:center;letter-spacing:6px;text-transform:uppercase">
+    <input type="text" id="cd" maxlength="4" autocomplete="off" value="${esc(code)}" placeholder="ABCD" style="direction:ltr;text-align:center;letter-spacing:6px;text-transform:uppercase">
     <button class="btn y" id="bj">הצטרף לחדר</button>
     <div class="or">או</div>
     <button class="btn" id="bh">פתח חדר חדש</button>
@@ -361,6 +368,7 @@ function showHome(err){
   $('#bj').onclick = () => { if(!name()) return; const c=$('#cd').value.toUpperCase().replace(/[^A-Z]/g,''); if(c.length!==4){ $('#er').textContent='קוד החדר הוא 4 אותיות'; return; } showWait(); joinRoom(c); };
   $('#bh').onclick = () => { if(!name()) return; showWait(); becomeHost(newCode()); };
   if (canResume) $('#br').onclick = () => { if(!name()) return; showWait(); becomeHost(saved.H.code, saved.H); };
+  app().querySelectorAll('.av').forEach(b=>b.onclick=()=>{ me.av=+b.dataset.i; if(!LOCAL) store.set('ndrn-me',me); app().querySelectorAll('.av').forEach(x=>x.classList.toggle('on',x===b)); });
   $('#cd').addEventListener('keydown', e=>{ if(e.key==='Enter') $('#bj').click(); });
 }
 function showWait(){ view='wait'; app().innerHTML = `<div class="card" style="text-align:center"><h2>מתחבר…</h2><p class="mut">זה לוקח כמה שניות</p></div>`; }
@@ -382,7 +390,7 @@ function update(){
 }
 const players = () => Object.entries(S.players).map(([id,p])=>({id,...p}));
 function plistHTML(extra){
-  return `<ul class="plist">${players().sort((a,b)=>a.joined-b.joined).map(p=>`<li class="${p.id===me.id?'me':''}"><span class="${p.on?'':'off'}"><span class="dot" style="${p.on?'':'background:#bbb'}"></span>${esc(p.name)}${p.id===S.host?' · מארח':''}</span>${extra?extra(p):''}</li>`).join('')}</ul>`;
+  return `<ul class="plist">${players().sort((a,b)=>a.joined-b.joined).map(p=>`<li class="${p.id===me.id?'me':''}"><span class="${p.on?'':'off'}">${avImg(p.av)}<span class="dot" style="${p.on?'':'background:#777'}"></span>${esc(p.name)}${p.id===S.host?'<span class="host">מארח</span>':''}</span>${extra?extra(p):''}</li>`).join('')}</ul>`;
 }
 function drawLobby(){
   const link = location.origin + location.pathname + location.search + '#' + S.code;
@@ -454,14 +462,14 @@ function drawAnswers(){
   const al = $('#al'); if (!al || !S) return;
   al.innerHTML = myAns.map(a=>match(S.pi,a)).filter(Boolean).reverse().map(m=>{
     const n = split[m.canon]||1, P = TIERS[m.tier].p;
-    return `<li style="--c:${TIERS[m.tier].c}"><span class="w">${esc(m.canon)}${n>1?`<span class="jinx">ג'ינקס ×${n}</span>`:''}</span><span class="chip" style="background:${TIERS[m.tier].c}">${TIERS[m.tier].n}</span><span class="p">${n>1?`<s>${fmt(P)}</s> `:''}${fmt(P/n)}</span></li>`; }).join('');
+    return `<li style="--c:${TIERS[m.tier].c}">${fryImg(m.tier)}<span class="w">${esc(m.canon)}${n>1?`<span class="jinx">ג'ינקס ×${n}</span>`:''}</span><span class="chip" style="--c:${TIERS[m.tier].c}">${TIERS[m.tier].n}</span><span class="p">${n>1?`<s>${fmt(P)}</s> `:''}${fmt(P/n)}</span></li>`; }).join('');
 }
 function updRound(){
   const pp=$('#pp'); if(!pp) return;
   pp.innerHTML = plistHTML(p=>`<span class="mut">${p.done?'סיים ✓':p.n+' תשובות'}</span>`);
 }
 function boardHTML(withGain){
-  return `<ol class="board">${players().sort((a,b)=>b.score-a.score).map(p=>`<li class="${p.id===me.id?'me':''}"><span class="n">${esc(p.name)}</span>${withGain&&p.gain?`<span class="g">+${fmt(p.gain)}</span>`:''}<span class="s">${fmt(p.score)}</span></li>`).join('')}</ol>`;
+  return `<ol class="board">${players().sort((a,b)=>b.score-a.score).map(p=>`<li class="${p.id===me.id?'me':''}">${avImg(p.av)}<span class="n">${esc(p.name)}</span>${withGain&&p.gain?`<span class="g">+${fmt(p.gain)}</span>`:''}<span class="s">${fmt(p.score)}</span></li>`).join('')}</ol>`;
 }
 const PLACES = ['ראשון','שני','שלישי'];
 let nextT;
@@ -470,14 +478,14 @@ function drawReveal(){
   const mine = R.mine[me.id] || [], myGain = S.players[me.id]?.gain || 0;
   app().innerHTML = `
   <div class="card"><div class="rnd">סבב ${S.round+1} מתוך ${S.set.rounds} · ${esc(PROMPTS[S.pi].q)}</div>
-  ${R.awards.map(a=>`<div class="award"><b>${esc(a.t)}</b> · ${name(a.id)} · <span class="mut">${esc(a.d)}</span></div>`).join('')}
+  ${R.awards.map(a=>`<div class="award">${pAv(a.id)}<div><b>${esc(a.t)}</b> · ${name(a.id)}<br><span class="mut">${esc(a.d)}</span></div></div>`).join('')}
   <h2 style="margin:10px 0">התשובות הכי שוות</h2>
-  ${R.items.length ? `<ul class="res">${R.items.slice(0,3).map((it,i)=>`<li style="--c:${TIERS[it.tier].c}"><div class="h"><span class="w"><span class="mut" style="font-weight:500">${PLACES[i]} · </span>${esc(it.w)}${it.by.length>1?`<span class="jinx">ג'ינקס ×${it.by.length}</span>`:''}${it.top?'<span class="top1">+500 הכי שווה</span>':''}</span><span class="p">${fmt(it.pts)}</span></div><div class="who">${TIERS[it.tier].n} · ${it.by.map(name).join(', ')}</div></li>`).join('')}</ul>` : '<p class="mut">הקדרה נשארה ריקה. אף אחד לא כתב כלום!</p>'}
+  ${R.items.length ? `<ul class="res">${R.items.slice(0,3).map((it,i)=>`<li style="--c:${TIERS[it.tier].c}"><div class="h"><span class="w">${fryImg(it.tier)}<span class="mut" style="font-weight:500">${PLACES[i]} · </span>${esc(it.w)}${it.by.length>1?`<span class="jinx">ג'ינקס ×${it.by.length}</span>`:''}${it.top?'<span class="top1">+500 הכי שווה</span>':''}</span><span class="p">${fmt(it.pts)}</span></div><div class="who">${TIERS[it.tier].n} · ${it.by.map(id=>pAv(id)+name(id)).join(' ')}</div></li>`).join('')}</ul>` : '<p class="mut">המטגנת נשארה ריקה. אף אחד לא כתב כלום!</p>'}
   ${R.missed.length ? `<p class="hint">אף אחד לא כתב: <b>${R.missed.map(esc).join(', ')}</b></p>` : ''}
   </div>
   <div class="card"><h3>טבלה</h3>${boardHTML(true)}</div>
   <div class="card"><h3>התשובות שלך</h3>
-  ${mine.length ? `<ul class="mine">${mine.map(m=>`<li style="--c:${TIERS[m.tier].c}"><span class="w">${esc(m.w)}${m.n>1?`<span class="jinx">ג'ינקס ×${m.n}</span>`:''}</span><span class="chip" style="background:${TIERS[m.tier].c}">${TIERS[m.tier].n}</span><span class="p">${fmt(m.pts)}</span></li>`).join('')}${R.items.some(i=>i.top&&i.by.includes(me.id))?'<li><span class="w">בונוס הכי שווה</span><span class="p">+500</span></li>':''}</ul><p class="hint">סה"כ בסבב: <b>${fmt(myGain)}</b></p>` : '<p class="mut">אין לך תשובות בסבב הזה.</p>'}
+  ${mine.length ? `<ul class="mine">${mine.map(m=>`<li style="--c:${TIERS[m.tier].c}">${fryImg(m.tier)}<span class="w">${esc(m.w)}${m.n>1?`<span class="jinx">ג'ינקס ×${m.n}</span>`:''}</span><span class="chip" style="--c:${TIERS[m.tier].c}">${TIERS[m.tier].n}</span><span class="p">${fmt(m.pts)}</span></li>`).join('')}${R.items.some(i=>i.top&&i.by.includes(me.id))?'<li><span class="w">בונוס הכי שווה</span><span class="p">+500</span></li>':''}</ul><p class="hint">סה"כ בסבב: <b>${fmt(myGain)}</b></p>` : '<p class="mut">אין לך תשובות בסבב הזה.</p>'}
   </div>
   <div class="bar"><span id="nx-t" class="mut"></span>${isHost()?`<button class="btn y" id="nx">${last?'לתוצאות הסופיות':'לסבב הבא'}</button>`:''}</div>`;
   if (isHost()) $('#nx').onclick = () => act('next');
@@ -488,8 +496,8 @@ function drawFinal(){
   const ps = players().sort((a,b)=>b.score-a.score), w = ps[0];
   const winners = ps.filter(p=>p.score===w.score), B = S.best, name = id => esc(S.players[id]?.name||'?');
   app().innerHTML = `
-  <div class="card" style="text-align:center"><div class="mut">המשחק נגמר</div><h1 class="win">${winners.map(p=>esc(p.name)).join(' ו')} ${winners.length>1?'ניצחו':'ניצח'}!</h1><div class="tnum">${fmt(w.score)} נקודות</div></div>
-  ${B ? `<div class="card"><h3>תשובת המשחק</h3><ul class="res" style="margin-top:8px"><li style="--c:${TIERS[B.tier].c}"><div class="h"><span class="w">${esc(B.w)}</span><span class="p">${fmt(B.pts)}</span></div><div class="who">${TIERS[B.tier].n} · ${B.by.map(name).join(', ')} · ${esc(B.q)}</div></li></ul></div>` : ''}
+  <div class="card" style="text-align:center"><div class="mut">המשחק נגמר</div><div class="winav">${winners.map(p=>avImg(p.av,'')).join('')}</div><h1 class="win">${winners.map(p=>esc(p.name)).join(' ו')} ${winners.length>1?'ניצחו':'ניצח'}!</h1><div class="tnum">${fmt(w.score)} נקודות</div></div>
+  ${B ? `<div class="card"><h3>תשובת המשחק</h3><ul class="res" style="margin-top:8px"><li style="--c:${TIERS[B.tier].c}"><div class="h"><span class="w">${fryImg(B.tier)}${esc(B.w)}</span><span class="p">${fmt(B.pts)}</span></div><div class="who">${TIERS[B.tier].n} · ${B.by.map(id=>pAv(id)+name(id)).join(' ')} · ${esc(B.q)}</div></li></ul></div>` : ''}
   <div class="card"><h3>טבלה סופית</h3>${boardHTML(false)}
   ${isHost()?'<button class="btn y" id="ag">עוד משחק</button>':'<p class="hint">המארח יכול לפתוח משחק נוסף.</p>'}</div>`;
   if (isHost()) $('#ag').onclick = () => act('again');
@@ -497,5 +505,7 @@ function drawFinal(){
 
 // ---------- התחלה ----------
 window.__chips = { norm, match, PROMPTS };
+document.body.style.setProperty('--city', `url(${ART.city()})`);
+$('#fryimg').src = ART.fryer(); $('#mascot').src = ART.animal(4); $('#logoimg').src = ART.fries(4);
 showHome();
 }
