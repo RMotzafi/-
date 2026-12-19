@@ -193,8 +193,8 @@ function endRound(){
     if (match(pi,raw)) continue; const k=norm(raw); if (!k) continue;
     (unk[k] ||= {k, w:raw, by:[], tier:-1}); if (!unk[k].by.includes(id)) unk[k].by.push(id);
   }
-  H.review = Object.values(unk);
-  if (H.review.length){ H.phase='review'; hostPush(); } else scoreRound();
+  H.review = [];
+  scoreRound();
 }
 function scoreRound(){
   const pi = H.order[H.round], g = {};
@@ -278,7 +278,7 @@ function showHome(err){
     <div class="err" id="er">${esc(err||'')}</div>
   </div>
   <div class="card"><h3>איך משחקים</h3>
-  <p class="mut" style="margin:8px 0 0">אחד פותח חדר ושולח לכולם את הקישור. כל סבב מופיע נושא, נגיד "פרי". יש דקה לכתוב כמה תשובות שרוצים, טעויות כתיב קטנות בסדר. תשובות שלא במאגר המארח מאשר בסוף הסבב. התשובה הכי שווה בסבב מקבלת עוד 500 נקודות.</p></div>`;
+  <p class="mut" style="margin:8px 0 0">אחד פותח חדר ושולח לכולם את הקישור. כל סבב מופיע נושא, נגיד "פרי". יש דקה לכתוב כמה תשובות שרוצים, טעויות כתיב קטנות בסדר. כל תשובה מקבלת ניקוד קבוע לפי כמה היא נדירה, ורואים אותו מיד. תשובה שלא ברשימה שווה 0. התשובה הכי שווה בסבב מקבלת עוד 500 נקודות.</p></div>`;
   const name = () => { const n=$('#nm').value.trim(); if(!n){ $('#er').textContent='צריך שם'; $('#nm').focus(); return null; } me.name=n.slice(0,16); if(!LOCAL) store.set('ndrn-me',me); return n; };
   $('#bj').onclick = () => { if(!name()) return; const c=$('#cd').value.toUpperCase().replace(/[^A-Z]/g,''); if(c.length!==4){ $('#er').textContent='קוד החדר הוא 4 אותיות'; return; } showWait(); joinRoom(c); };
   $('#bh').onclick = () => { if(!name()) return; showWait(); becomeHost(newCode()); };
@@ -336,7 +336,7 @@ function drawRound(){
     <div class="timer" id="tm"><i></i></div><div class="tnum" id="tn"></div>
     <form id="af" class="row" autocomplete="off"><input type="text" id="ai" maxlength="40" placeholder="כתוב תשובה ולחץ Enter" enterkeyhint="send" autocomplete="off" autocorrect="off" spellcheck="false"><button class="btn y" style="flex:0 0 auto;width:auto;margin:0;padding:0 18px">הוסף</button></form>
     <ul class="alist" id="al"></ul>
-    <p class="hint">✓ = נמצא במאגר · ? = לא במאגר, המארח יחליט בסוף</p>
+    <p class="hint">הניקוד שמופיע ליד כל תשובה הוא לפני חלוקה. אם עוד מישהו כתב אותה, מתחלקים בסוף הסבב.</p>
     <button class="btn ghost" id="dn">סיימתי</button>
   </div>
   <div class="card"><h3>מי כותב</h3><div id="pp"></div></div>`;
@@ -363,7 +363,9 @@ function tick(){
 }
 function drawAnswers(){
   const al = $('#al'); if (!al || !S) return;
-  al.innerHTML = myAns.map((a,i)=>`<li class="${match(S.pi,a)?'ok':'unk'}">${esc(a)}<button data-i="${i}" aria-label="מחק">×</button></li>`).join('');
+  al.innerHTML = myAns.map((a,i)=>{ const m=match(S.pi,a);
+    return m ? `<li style="background:${TIERS[m.tier].c};color:#fff">${esc(m.canon)} · ${TIERS[m.tier].p.toLocaleString('he-IL')}<button data-i="${i}" aria-label="מחק" style="color:#fff">×</button></li>`
+             : `<li class="no">${esc(a)} · לא ברשימה<button data-i="${i}" aria-label="מחק">×</button></li>`; }).join('');
   al.querySelectorAll('button').forEach(b=>b.onclick=()=>{ if(left()<=0) return; myAns.splice(+b.dataset.i,1); drawAnswers(); act('ans',{rk:S.rk,list:myAns}); });
 }
 function updRound(){
