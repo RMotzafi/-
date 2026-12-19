@@ -12,7 +12,16 @@ const store = {
 };
 const PFX = 'nadir-heb-7q-';
 const LOCAL = /[?&]local\b/.test(location.search);
-const TIERS = window.TIERS, PROMPTS = window.PROMPTS;
+const TIERS = window.TIERS, PROMPTS = window.PROMPTS, EXTRA = window.EXTRA || {};
+// נושאים שקיימים רק במאגר הגדול נוספים לרשימה
+for (const q of Object.keys(EXTRA)) if (!PROMPTS.some(p=>p.q===q)) PROMPTS.push({q, t:['','','','','']});
+const isLetter = p => /^מילה ש(מתחילה|נגמרת) ב-/.test(p.q);
+// התשובות הכי נפוצות בנושא (לדוגמה ול"אף אחד לא כתב")
+function common(pi){
+  const hand = PROMPTS[pi].t[0].split(',').map(x=>x.split('|')[0].trim()).filter(Boolean);
+  const ex = (EXTRA[PROMPTS[pi].q]||[]).filter(e=>e[1]===0).map(e=>e[0].split('|')[0]);
+  return [...new Set([...hand, ...ex])];
+}
 let toastT;
 function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.remove('hide'); clearTimeout(toastT); toastT=setTimeout(()=>t.classList.add('hide'),2200); }
 function setStatus(s){ $('#status').textContent = s; }
@@ -40,25 +49,78 @@ function lev(a,b){
   return d[b.length];
 }
 const idxCache = {};
+// מפתח "צליל": אותיות שנשמעות אותו דבר נחשבות זהות (קארה = קערה)
+const vk = k => k.replace(/[וי]/g,'');
+const pk = k => k.replace(/ע/g,'א').replace(/[חק]/g,'כ').replace(/ט/g,'ת').replace(/ס/g,'ש').replace(/ו/g,'').replace(/(.)ה$/,'$1א');
 function index(pi){
   if (idxCache[pi]) return idxCache[pi];
-  const map = {}, list = [];
+  const map = {}, pmap = {}, vmap = {}, list = [];
+  const add = (names, tier) => {
+    const e = {canon:names[0], tier, names};
+    for (const n of names) for (const k of strip(norm(n))){
+      if (!map[k]) map[k]=e;
+      const p = pk(k); if (!pmap[p]) pmap[p]=e; else if (pmap[p].canon!==e.canon) pmap[p]={canon:null};
+      const v = vk(k); if (!vmap[v]) vmap[v]=e; else if (vmap[v].canon!==e.canon) vmap[v]={canon:null};
+      list.push([k,p,e]);
+    }
+  };
   PROMPTS[pi].t.forEach((line,tier)=>line.split(',').forEach(ans=>{
-    const names = ans.split('|').map(x=>x.trim()).filter(Boolean); if(!names.length) return;
-    const e = {canon:names[0], tier};
-    for (const n of names) for (const k of strip(norm(n))) { if(!map[k]) map[k]=e; list.push([k,e]); }
+    const names = ans.split('|').map(x=>x.trim()).filter(Boolean); if (names.length) add(names, tier);
   }));
-  return idxCache[pi] = {map,list};
+  for (const [names,tier] of (EXTRA[PROMPTS[pi].q]||[])){
+    const ns = names.split('|'); if (strip(norm(ns[0])).some(k=>map[k])) continue;
+    const free = ns.filter(n=>!strip(norm(n)).some(k=>map[k])); if (free.length) add(free, tier);
+  }
+  // שם משפחה שמשותף לכמה אנשים: לא מנחשים מי מהם
+  const cnt={}, amb=new Set();
+  for (const e of new Set(Object.values(map))) for (const n of e.names||[]){ const w=n.trim().split(/\s+/); if (w.length>1){ const l=norm(w[w.length-1]); (cnt[l]=cnt[l]||new Set()).add(e.canon); } }
+  for (const [l,s] of Object.entries(cnt)) if (s.size>1 && !map[l]) amb.add(l);
+  return idxCache[pi] = {map,pmap,vmap,list,amb};
 }
+// מתקנים שגיאת כתיב רק כשיש מועמד אחד ברור
 function match(pi, raw){
   const k = norm(raw); if (!k) return null;
-  const {map,list} = index(pi);
+  const {map,pmap,vmap,list,amb} = index(pi);
   for (const v of strip(k)) if (map[v]) return map[v];
+  if (amb.has(k)) return null;
+  // בנושאי אותיות: המילה שנכתבה חייבת בעצמה לעמוד בתנאי, ובלי החלפת אותיות דומות
+  const L = PROMPTS[pi].q.match(/^מילה ש(מתחילה|נגמרת) ב-(.+)$/);
+  if (L){ const x = norm(L[2]); if (L[1]==='מתחילה' ? !k.startsWith(x) : !k.endsWith(x)) return null; }
+  // כתיב חסר/מלא (ו, י)
+  for (const v of strip(k)){ const e = vmap[vk(v)]; if (e && e.canon) return e; }
+  if (!L) for (const v of strip(k)){ const e = pmap[pk(v)]; if (e) return e.canon ? e : null; }
   const lim = k.length>=7 ? 2 : k.length>=4 ? 1 : 0;
   if (!lim) return null;
   let best=null, bd=9, tie=false;
-  for (const [key,e] of list){ const d=lev(k,key); if (d<bd){bd=d;best=e;tie=false} else if (d===bd && best && e.canon!==best.canon) tie=true; }
-  return bd<=lim && !tie ? best : null;
+  for (const [key,pkey,e] of list){
+    const raw = lev(k,key); if (raw > lim) continue;
+    // עדיפות למועמד שההבדל ממנו הוא רק ו/י חסרה או עודפת
+    const d = raw - (vk(key)===vk(k) ? 0.5 : 0);
+    if (d<bd){ bd=d; best=e; tie=false; } else if (d===bd && best && e.canon!==best.canon) tie=true;
+  }
+  return best && !tie ? best : null;
+}
+
+// הסבר למה מילה נדחתה: בודקים אם היא שייכת לנושא אחר במאגר, או שהיא מילה עברית שלא מתאימה
+let lemmaSet = null;
+function explain(pi, raw){
+  const P = PROMPTS[pi], k = norm(raw), ks = strip(k);
+  const L = P.q.match(/^מילה ש(מתחילה|נגמרת) ב-(.+)$/);
+  if (L){ const x = norm(L[2]); if (L[1]==='מתחילה' ? !k.startsWith(x) : !k.endsWith(x)) return `"${raw}" לא ${L[1]==='מתחילה'?'מתחילה':'נגמרת'} ב-${L[2]}`; }
+  const G = window.GENERIC||{}; for (const [w,why] of Object.entries(G)) if (ks.includes(norm(w))) return why;
+  const words = norm(P.q).length ? P.q.split(/\s+/).map(norm) : [];
+  if (words.includes(k)) return `"${raw}" זה הנושא עצמו. צריך משהו ספציפי`;
+  if (index(pi).amb.has(k)) return `יש אצלנו כמה עם השם "${raw}". תכתבו שם מלא`;
+  const other = [];
+  for (let j=0;j<PROMPTS.length && other.length<2;j++){
+    if (j===pi || isLetter(PROMPTS[j])) continue;
+    const m = index(j).map; const e = ks.map(v=>m[v]).find(Boolean);
+    if (e) other.push([e.canon, PROMPTS[j].q]);
+  }
+  if (other.length) return `${other[0][0]} מופיע אצלנו ב"${other[0][1]}"${other[1]?` וב"${other[1][1]}"`:''}, לא ב"${P.q}"`;
+  if (!lemmaSet){ lemmaSet = new Set(); for (const [q,v] of Object.entries(EXTRA)) if (/^מילה ש/.test(q)) for (const [w] of v) lemmaSet.add(norm(w)); }
+  if (ks.some(v=>lemmaSet.has(v))) return `"${raw}" היא מילה בעברית, אבל לא מתאימה ל"${P.q}"`;
+  return `לא מכירים את "${raw}" בנושא הזה. אולי שגיאת כתיב?`;
 }
 
 // ---------- רשת ----------
@@ -188,9 +250,11 @@ function hostClose(cid){ const id=connPid[cid]; delete connPid[cid]; if (id && H
 function pickOrder(n){
   const used = store.get('ndrn-used') || [];
   let pool = PROMPTS.map((_,i)=>i).filter(i=>!used.includes(i));
-  if (pool.length < n){ pool = PROMPTS.map((_,i)=>i); store.set('ndrn-used', []); }
+  if (pool.length < n+3){ pool = PROMPTS.map((_,i)=>i); store.set('ndrn-used', []); }
   for (let i=pool.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [pool[i],pool[j]]=[pool[j],pool[i]]; }
-  const out = pool.slice(0,n); store.set('ndrn-used', [...(store.get('ndrn-used')||[]), ...out]); return out;
+  // לכל היותר נושא אותיות אחד בכל 5 סבבים, כדי שלא ישתלטו
+  const maxL = Math.max(1, Math.floor(n/5)), out = []; let nl = 0;
+  for (const i of pool){ if (out.length>=n) break; if (isLetter(PROMPTS[i])){ if (nl>=maxL) continue; nl++; } out.push(i); } store.set('ndrn-used', [...(store.get('ndrn-used')||[]), ...out]); return out;
 }
 function startGame(){ H.order = pickOrder(H.set.rounds); H.best=null; for (const p of Object.values(H.players)){ p.score=0; p.gain=0; } startRound(0); }
 const READY = 3500, NEXT = 20000;
@@ -216,7 +280,7 @@ function scoreRound(){
   for (const it of items.filter(i=>i.top)) for (const id of it.by) gain[id]=(gain[id]||0)+500;
   for (const [id,p] of Object.entries(H.players)){ p.gain = gain[id]||0; p.score += p.gain; }
   // מילים נפוצות שאף אחד לא כתב
-  const missed = PROMPTS[pi].t[0].split(',').map(x=>x.split('|')[0]).filter(w=>!g[w]);
+  const missed = common(pi).filter(w=>!g[w]);
   for (let i=missed.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [missed[i],missed[j]]=[missed[j],missed[i]]; }
   // תארים
   const awards = [];
@@ -345,7 +409,7 @@ const hnow = () => Date.now() + clockOff;
 const left = () => S ? Math.max(0, (S.endsAt - hnow())/1000) : 0;
 const started = () => S && hnow() >= S.startsAt;
 function drawRound(){
-  const P = PROMPTS[S.pi], hint = P.t[0].split(',')[0].split('|')[0];
+  const P = PROMPTS[S.pi], hint = common(S.pi)[0];
   app().innerHTML = `
   <div class="card">
     <div class="rnd">סבב ${S.round+1} מתוך ${S.set.rounds}</div>
@@ -365,7 +429,7 @@ function drawRound(){
     e.preventDefault(); const inp=$('#ai'), msg=$('#am'); const v=inp.value.trim(); inp.focus();
     if (!v || left()<=0 || !started()) return;
     const m = match(S.pi, v);
-    if (!m){ msg.textContent = `"${v}" לא ברשימה`; msg.className='msg bad'; return; }
+    if (!m){ msg.textContent = explain(S.pi, v); msg.className='msg bad'; return; }
     if (myAns.some(a => match(S.pi,a)?.canon===m.canon)){ inp.value=''; msg.textContent=`כבר כתבת ${m.canon}`; msg.className='msg'; return; }
     inp.value=''; msg.textContent = m.canon!==v ? `נספר כ: ${m.canon}` : ''; msg.className='msg';
     myAns.push(v); drawAnswers(); act('ans',{rk:S.rk, list:myAns});
