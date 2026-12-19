@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>נדיר! משחק התשובות הנדירות</title>
+<meta name="description" content="משחק מסיבה בעברית: כותבים כמה שיותר תשובות לנושא, תשובה נדירה שווה יותר, ואם חבר כתב את אותה תשובה מתחלקים בנקודות.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Secular+One&family=Rubik:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--blue:#2041ff;--ink:#0d0f1a;--y:#ffd400;--bg:#f4f5fb;--card:#fff;--mut:#5b6075;--bad:#e5484d}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--blue);color:var(--ink);font:16px/1.5 Rubik,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Secular One",Rubik,sans-serif;font-weight:400;margin:0;line-height:1.1}
+button,input{font:inherit}
+.wrap{max-width:560px;margin:0 auto;padding:16px 16px 40px;min-height:100%}
+.top{display:flex;align-items:center;justify-content:space-between;color:#fff;margin-bottom:14px;gap:8px}
+.logo{font-family:"Secular One";font-size:28px;color:#fff;letter-spacing:.5px}
+.logo b{color:var(--y);font-weight:400}
+.pill{background:rgba(255,255,255,.16);color:#fff;border-radius:99px;padding:4px 12px;font-size:14px;white-space:nowrap}
+.card{background:var(--card);border-radius:22px;padding:20px;box-shadow:0 10px 0 rgba(0,0,0,.18);margin-bottom:16px}
+.hero{color:#fff;padding:18px 4px 8px}
+.hero h1{font-size:44px;color:#fff}
+.hero h1 b{color:var(--y);font-weight:400}
+.hero p{font-size:17px;opacity:.92;margin:10px 0 0}
+.tiers{display:flex;flex-wrap:wrap;gap:6px;margin:16px 0 6px}
+.chip{display:inline-flex;align-items:center;gap:6px;border-radius:99px;padding:3px 10px;font-size:13px;font-weight:700;color:#fff;white-space:nowrap}
+label{display:block;font-weight:500;margin:12px 0 6px}
+input[type=text]{width:100%;font-size:18px;padding:12px 14px;border:2px solid #d6d9e6;border-radius:14px;background:#fff;color:var(--ink);outline:none}
+input[type=text]:focus{border-color:var(--blue)}
+.btn{display:block;width:100%;min-height:52px;border:0;border-radius:16px;background:var(--ink);color:#fff;font-weight:700;font-size:18px;cursor:pointer;margin-top:12px;box-shadow:0 5px 0 rgba(0,0,0,.25)}
+.btn:active{transform:translateY(3px);box-shadow:0 2px 0 rgba(0,0,0,.25)}
+.btn.y{background:var(--y);color:var(--ink)}
+.btn.ghost{background:#eef0f8;color:var(--ink);box-shadow:none}
+.btn:disabled{opacity:.45;cursor:default}
+.btn:focus-visible,input:focus-visible,.opt:focus-visible{outline:3px solid var(--y);outline-offset:2px}
+.row{display:flex;gap:10px;align-items:center}
+.row>*{flex:1}
+.or{text-align:center;color:var(--mut);margin:14px 0 2px;font-size:14px}
+.code{font-family:"Secular One";font-size:46px;letter-spacing:8px;text-align:center;direction:ltr;color:var(--blue)}
+.mut{color:var(--mut);font-size:14px}
+.err{color:var(--bad);font-weight:500;margin-top:8px;min-height:1.2em}
+.plist{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:6px}
+.plist li{display:flex;justify-content:space-between;align-items:center;background:#f1f3fa;border-radius:12px;padding:8px 12px;gap:8px}
+.plist li.me{outline:2px solid var(--blue)}
+.plist .off{opacity:.45}
+.dot{width:10px;height:10px;border-radius:50%;background:#22c55e;display:inline-block;margin-inline-end:6px}
+.opts{display:flex;gap:6px;flex-wrap:wrap}
+.opt{border:2px solid #d6d9e6;background:#fff;border-radius:12px;padding:8px 12px;cursor:pointer;min-height:44px;font-weight:500}
+.opt.on{border-color:var(--blue);background:var(--blue);color:#fff}
+.prompt{font-size:34px;text-align:center;margin:6px 0 4px}
+.rnd{text-align:center;color:var(--mut);font-size:14px}
+.timer{height:12px;background:#e6e8f2;border-radius:99px;overflow:hidden;margin:14px 0}
+.timer i{display:block;height:100%;background:var(--y);border-radius:99px;transition:width .25s linear}
+.timer.low i{background:var(--bad)}
+.tnum{font-family:"Secular One";font-size:22px;text-align:center}
+.alist{list-style:none;padding:0;margin:12px 0 0;display:flex;flex-wrap:wrap;gap:6px}
+.alist li{background:#f1f3fa;border-radius:10px;padding:6px 10px;font-size:15px;display:flex;gap:6px;align-items:center}
+.alist li.ok::after{content:"✓";color:#16a34a;font-weight:700}
+.alist li.unk::after{content:"?";color:#d97706;font-weight:700}
+.alist li button{border:0;background:none;color:var(--mut);cursor:pointer;font-size:16px;padding:0 2px}
+.res{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+.res li{border-radius:14px;padding:10px 12px;background:#f5f6fb;display:grid;gap:4px;border-inline-start:6px solid var(--c,#999)}
+.res .h{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.res .w{font-weight:700;font-size:18px}
+.res .p{font-family:"Secular One";font-size:20px;white-space:nowrap}
+.res .who{font-size:14px;color:var(--mut)}
+.jinx{background:var(--ink);color:var(--y);border-radius:8px;padding:1px 8px;font-size:12px;font-weight:700;margin-inline-start:6px}
+.top1{background:var(--y);color:var(--ink);border-radius:8px;padding:1px 8px;font-size:12px;font-weight:700;margin-inline-start:6px}
+.board{list-style:none;padding:0;margin:0;display:grid;gap:6px;counter-reset:b}
+.board li{display:flex;gap:10px;align-items:center;background:#f1f3fa;border-radius:12px;padding:10px 12px;counter-increment:b}
+.board li::before{content:counter(b);font-family:"Secular One";font-size:20px;width:24px;text-align:center;color:var(--blue)}
+.board li .n{flex:1;font-weight:500}
+.board li .s{font-family:"Secular One";font-size:20px}
+.board li .g{color:#16a34a;font-size:13px}
+.board li.me{outline:2px solid var(--blue)}
+.win{font-size:40px;text-align:center;margin:8px 0}
+.rev li{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.hint{font-size:13px;color:var(--mut);margin-top:10px}
+.share{display:flex;gap:8px;margin-top:10px}
+.share input{font-size:14px;direction:ltr}
+.share .btn{width:auto;margin:0;padding:0 16px;min-height:48px;font-size:15px}
+.hide{display:none!important}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:12px;font-size:15px;z-index:9;max-width:90vw}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="logo">נדיר<b>!</b></div><div class="pill" id="status">לא מחובר</div></div>
+  <div id="app"></div>
+</div>
+<div class="toast hide" id="toast"></div>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
+<script src="data.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
