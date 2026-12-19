@@ -38,7 +38,7 @@ function norm(s){
 const strip = k => {
   const out = [k];
   if (k.length > 3 && k[0]==='ה') out.push(k.slice(1));
-  for (const x of [...out]) if (x.length > 4 && /(ימ|ות)$/.test(x)) out.push(x.slice(0,-2), x.slice(0,-2)+'ה');
+  for (const x of [...out]) if (x.length > 4 && /(ימ|ות)$/.test(x)) { out.push(x.slice(0,-2), x.slice(0,-2)+'ה'); if (x.endsWith('ות')) out.push(x.slice(0,-2)+'ת'); }
   return out;
 };
 function lev(a,b){
@@ -90,6 +90,8 @@ function match(pi, raw){
   // בנושאי אותיות: המילה שנכתבה חייבת בעצמה לעמוד בתנאי, ובלי החלפת אותיות דומות
   const L = PROMPTS[pi].q.match(/^מילה ש(מתחילה|נגמרת) ב-(.+)$/);
   if (L){ const x = norm(L[2]); if (L[1]==='מתחילה' ? !k.startsWith(x) : !k.endsWith(x)) return null; }
+  // מילה אמיתית (בעברית או בנושא אחר) לא מתקנים למילה אחרת
+  if (knownWord(k)) return null;
   // כתיב חסר/מלא (ו, י)
   for (const v of strip(k)){ const e = vmap[vk(v)]; if (e && e.canon) return e; }
   if (!L) for (const v of strip(k)){ const e = pmap[pk(v)]; if (e) return e.canon ? e : null; }
@@ -107,6 +109,14 @@ function match(pi, raw){
 
 // הסבר למה מילה נדחתה: בודקים אם היא שייכת לנושא אחר במאגר, או שהיא מילה עברית שלא מתאימה
 let lemmaSet = null;
+const knownCache = {};
+function knownWord(k){
+  if (k in knownCache) return knownCache[k];
+  if (!lemmaSet){ lemmaSet = new Set(); for (const [q,v] of Object.entries(EXTRA)) if (/^מילה ש/.test(q)) for (const [w] of v) lemmaSet.add(norm(w)); }
+  let r = lemmaSet.has(k);
+  for (let j=0; !r && j<PROMPTS.length; j++) if (!isLetter(PROMPTS[j])) r = !!index(j).map[k];
+  return knownCache[k] = r;
+}
 function explain(pi, raw){
   const P = PROMPTS[pi], k = norm(raw), ks = strip(k);
   const L = P.q.match(/^מילה ש(מתחילה|נגמרת) ב-(.+)$/);
