@@ -162,9 +162,10 @@ function dbAdd(col, obj){
   fields.at = {timestampValue:new Date().toISOString()};
   return fetch(fsURL('/'+col), {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({fields})}).then(r=>r.ok).catch(()=>false);
 }
-async function dbRounds(q){
+const dbRounds = q => dbQuery('rounds', q);
+async function dbQuery(col, q){
   if (!DB) return [];
-  const body = {structuredQuery:{from:[{collectionId:'rounds'}], where:{fieldFilter:{field:{fieldPath:'q'}, op:'EQUAL', value:{stringValue:q}}}, limit:1000}};
+  const body = {structuredQuery:{from:[{collectionId:col}], where:{fieldFilter:{field:{fieldPath:'q'}, op:'EQUAL', value:{stringValue:q}}}, limit:1000}};
   const r = await fetch(fsURL(':runQuery'), {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
   if (!r.ok) return [];
   return (await r.json()).filter(x=>x.document).map(x=>unfv({mapValue:{fields:x.document.fields}}));
@@ -173,24 +174,40 @@ async function dbRounds(q){
 const RATE = [.30, .15, .07, .03];
 const rateTier = r => RATE.filter(c=>r<c).length;
 const MIN_N = 12;
-function learn(pi, rounds){
+// פידבק של שחקנים: כל שחקן בוחר את הרמה שלדעתו מתאימה. נספר רק הקול האחרון של כל שחקן
+function votesOf(fb){
+  const last = {};
+  for (const d of fb) if (d.u && d.w && d.s>=0 && d.s<=4){ const k = d.u+'|'+d.w; if (!last[k] || String(d.at)>String(last[k].at)) last[k] = d; }
+  const V = {}; for (const d of Object.values(last)) (V[d.w] ||= []).push(d.s|0);
+  return V;
+}
+function learn(pi, rounds, fb){
   let N = 0; const c = {};
   for (const d of rounds){ N += d.n|0; for (const o of d.ok||[]) c[o.w] = (c[o.w]||0) + (o.c|0); }
-  const adj = {}; if (N < MIN_N) return adj;
+  const V = votesOf(fb||[]);
+  const adj = {};
   const seen = new Set();
   for (const e of Object.values(index(pi).map)){
     if (!e.canon || seen.has(e.canon)) continue; seen.add(e.canon);
     const k = c[e.canon]||0, base = e.tier;
     let t = base;
-    if (k >= 2) t = rateTier(k/N);
-    else if (base <= 1 && N >= 25) t = Math.max(base+1, rateTier(k/N)); // "מתבקש" שכמעט אף אחד לא כותב
-    t = Math.max(base-2, Math.min(base+2, t));
+    if (N >= MIN_N){
+      if (k >= 2) t = rateTier(k/N);
+      else if (base <= 1 && N >= 25) t = Math.max(base+1, rateTier(k/N)); // "מתבקש" שכמעט אף אחד לא כותב
+    }
+    // שני שחקנים לפחות, ורובם חושבים שהרמה צריכה לזוז לאותו כיוון: זזה צעד אחד לשם
+    const v = V[e.canon];
+    if (v && v.length >= 2){
+      const up = v.filter(x=>x>t).length, dn = v.filter(x=>x<t).length;
+      if (up >= 2 && up > v.length/2) t++; else if (dn >= 2 && dn > v.length/2) t--;
+    }
+    t = Math.max(0, Math.min(4, Math.max(base-2, Math.min(base+2, t))));
     if (t !== base) adj[e.canon] = t;
   }
   return adj;
 }
 async function loadLearned(pis){
-  await Promise.all(pis.map(async pi => { try { ADJ[pi] = learn(pi, await dbRounds(PROMPTS[pi].q)); } catch {} }));
+  await Promise.all(pis.map(async pi => { try { const q = PROMPTS[pi].q; const [r, f] = await Promise.all([dbRounds(q), dbQuery('feedback', q)]); ADJ[pi] = learn(pi, r, f); } catch {} }));
 }
 function logRound(pi){
   const ids = Object.keys(H.players).filter(id=>(H.answers[id]||[]).length || (H.rej?.[id]||[]).length);
@@ -285,7 +302,7 @@ function hostSave(){ store.set('ndrn-host', {H, at:Date.now()}); }
 function pub(){
   const p = {};
   for (const [id,x] of Object.entries(H.players)) p[id] = {name:x.name, av:x.av|0, joined:x.joined||0, score:x.score, gain:x.gain||0, on:x.on, n:(H.answers[id]||[]).length, done:!!H.done[id]};
-  return { t:'state', phase:H.phase, code:H.code, host:H.host, players:p, set:H.set, round:H.round, rk:H.rk, pi:H.order[H.round], adj:ADJ[H.order[H.round]]||null, startsAt:H.startsAt, endsAt:H.endsAt, nextAt:H.nextAt, now:Date.now(), best:H.phase==='final'?H.best:null, results: (H.phase==='reveal'||H.phase==='final') ? H.results : null };
+  return { t:'state', phase:H.phase, code:H.code, host:H.host, players:p, set:H.set, round:H.round, rk:H.rk, pi:H.order[H.round], adj:ADJ[H.order[H.round]]||null, startsAt:H.startsAt, endsAt:H.endsAt, nextAt:H.nextAt, now:Date.now(), best:H.phase==='final'?H.best:null, hist:H.phase==='final'?H.hist:null, results: (H.phase==='reveal'||H.phase==='final') ? H.results : null };
 }
 function hostPush(){ hostSave(); const s=pub(); hnet && hnet.all(s); onState(s); if (H.phase==='round') pushSplits(); }
 // כמה שחקנים כתבו כל מילה, נשלח לכל שחקן רק על המילים שלו
@@ -339,7 +356,7 @@ function pickOrder(n){
 }
 async function startGame(){
   if (H.starting) return; H.starting = true;
-  H.order = pickOrder(H.set.rounds); H.best=null; for (const p of Object.values(H.players)){ p.score=0; p.gain=0; }
+  H.order = pickOrder(H.set.rounds); H.best=null; H.hist=[]; for (const p of Object.values(H.players)){ p.score=0; p.gain=0; }
   await Promise.race([loadLearned(H.order), new Promise(r=>setTimeout(r,2500))]);
   H.starting = false; startRound(0);
 }
@@ -377,6 +394,7 @@ function scoreRound(){
   for (const id of Object.keys(H.players)) mine[id] = items.filter(i=>i.by.includes(id)).map(i=>({w:i.w,tier:i.tier,pts:i.pts,n:i.by.length}));
   if (items[0] && (!H.best || items[0].pts > H.best.pts)) H.best = {...items[0], q:PROMPTS[pi].q};
   H.results = {items, missed:missed.slice(0,3), awards, mine};
+  (H.hist ||= []).push({q:PROMPTS[pi].q, items:items.map(i=>({w:i.w, tier:i.tier}))});
   H.nextAt = Date.now() + NEXT;
   H.phase='reveal'; hostPush();
   try { logRound(pi); } catch {}
@@ -561,6 +579,23 @@ function boardHTML(withGain){
 const PLACES = ['ראשון','שני','שלישי'];
 let nextT;
 const reported = new Set();
+const myVotes = {};
+// פידבק (רשות): לכל תשובה אפשר לבחור את הרמה שהיא לדעתך שווה
+function fbHTML(q, items){
+  if (!DB || !items.length) return '';
+  return `<ul class="fb">${items.map(it=>{ const k=q+'|'+it.w, v=myVotes[k];
+    return `<li style="--c:${TIERS[it.tier].c}">${fryImg(it.tier)}<span class="w">${esc(it.w)}</span><select class="fbs" data-q="${esc(q)}" data-w="${esc(it.w)}" data-t="${it.tier}" aria-label="כמה ${esc(it.w)} שווה לדעתך">
+      <option value="">${TIERS[it.tier].n}</option>${TIERS.map((T,i)=>i===it.tier?'':`<option value="${i}" ${v===i?'selected':''}>צריך להיות ${T.n}</option>`).join('')}</select>${v!=null?'<span class="ok">✓</span>':''}</li>`; }).join('')}</ul>`;
+}
+function bindFb(){
+  document.querySelectorAll('.fbs').forEach(sel => sel.onchange = async () => {
+    if (sel.value==='') return;
+    const q = sel.dataset.q, w = sel.dataset.w, s = +sel.value; myVotes[q+'|'+w] = s;
+    const li = sel.parentNode; li.querySelector('.ok')?.remove();
+    const ok = await dbAdd('feedback', {q, w, t:+sel.dataset.t, s, u:me.id});
+    li.insertAdjacentHTML('beforeend', ok ? '<span class="ok">✓</span>' : '<span class="ok bad">נכשל</span>');
+  });
+}
 function drawReveal(){
   const R = S.results, name = id => esc(S.players[id]?.name||'?'), last = S.round+1>=S.set.rounds;
   const mine = R.mine[me.id] || [], myGain = S.players[me.id]?.gain || 0;
@@ -575,9 +610,11 @@ function drawReveal(){
   <div class="card"><h3>התשובות שלך</h3>
   ${mine.length ? `<ul class="mine">${mine.map(m=>`<li style="--c:${TIERS[m.tier].c}">${fryImg(m.tier)}<span class="w">${esc(m.w)}${m.n>1?`<span class="jinx">ג'ינקס ×${m.n}</span>`:''}</span><span class="chip" style="--c:${TIERS[m.tier].c}">${TIERS[m.tier].n}</span><span class="p">${fmt(m.pts)}</span></li>`).join('')}${R.items.some(i=>i.top&&i.by.includes(me.id))?'<li><span class="w">בונוס הכי שווה</span><span class="p">+500</span></li>':''}</ul><p class="hint">סה"כ בסבב: <b>${fmt(myGain)}</b></p>` : '<p class="mut">אין לך תשובות בסבב הזה.</p>'}
   </div>
+  ${DB && R.items.length ? `<div class="card"><h3>מה דעתך על הרמות? <span class="mut" style="font-weight:400">(רשות)</span></h3><p class="mut">חושב שתשובה קיבלה רמה לא נכונה? תבחר מה היא צריכה להיות. אפשר גם בסוף המשחק.</p>${fbHTML(PROMPTS[S.pi].q, R.items)}</div>` : ''}
   ${myRej.length && DB ? `<div class="card"><h3>נדחו לך</h3><p class="mut">חושב שתשובה נכונה נדחתה? דווח, ונוסיף אותה לרשימה.</p><ul class="rej">${myRej.map((w,i)=>`<li><span class="w">${esc(w)}</span><button class="btn ghost rp" data-i="${i}">${reported.has(S.pi+'|'+w)?'דווח ✓':'נדחה בטעות'}</button></li>`).join('')}</ul></div>` : ''}
   <div class="bar"><span id="nx-t" class="mut"></span>${isHost()?`<button class="btn y" id="nx">${last?'לתוצאות הסופיות':'לסבב הבא'}</button>`:''}</div>`;
   if (isHost()) $('#nx').onclick = () => act('next');
+  bindFb();
   document.querySelectorAll('.rp').forEach(b => { const w = myRej[+b.dataset.i], key = S.pi+'|'+w; b.disabled = reported.has(key);
     b.onclick = async () => { b.disabled = true; b.textContent = 'שולח…'; const ok = await dbAdd('reports', {q:PROMPTS[S.pi].q, w}); if (ok){ reported.add(key); b.textContent='דווח ✓'; } else { b.disabled=false; b.textContent='נכשל, נסה שוב'; } }; });
   clearInterval(nextT); const t = () => { const el=$('#nx-t'); if(!el||S.phase!=='reveal'){clearInterval(nextT);return} el.textContent = `${last?'תוצאות סופיות':'הסבב הבא'} בעוד ${Math.max(0,Math.ceil((S.nextAt-hnow())/1000))} שנ׳`; };
@@ -590,8 +627,10 @@ function drawFinal(){
   <div class="card" style="text-align:center"><div class="mut">המשחק נגמר</div><div class="winav">${winners.map(p=>avImg(p.av,'')).join('')}</div><h1 class="win">${winners.map(p=>esc(p.name)).join(' ו')} ${winners.length>1?'ניצחו':'ניצח'}!</h1><div class="tnum">${fmt(w.score)} נקודות</div></div>
   ${B ? `<div class="card"><h3>תשובת המשחק</h3><ul class="res" style="margin-top:8px"><li style="--c:${TIERS[B.tier].c}"><div class="h"><span class="w">${fryImg(B.tier)}${esc(B.w)}</span><span class="p">${fmt(B.pts)}</span></div><div class="who">${TIERS[B.tier].n} · ${B.by.map(id=>pAv(id)+name(id)).join(' ')} · ${esc(B.q)}</div></li></ul></div>` : ''}
   <div class="card"><h3>טבלה סופית</h3>${boardHTML(false)}
-  ${isHost()?'<button class="btn y" id="ag">עוד משחק</button>':'<p class="hint">המארח יכול לפתוח משחק נוסף.</p>'}</div>`;
+  ${isHost()?'<button class="btn y" id="ag">עוד משחק</button>':'<p class="hint">המארח יכול לפתוח משחק נוסף.</p>'}</div>
+  ${DB && (S.hist||[]).some(h=>h.items.length) ? `<div class="card"><h3>מה דעתך על הרמות? <span class="mut" style="font-weight:400">(רשות)</span></h3><p class="mut">כל התשובות מהמשחק. תשנה רק את מה שנראה לך לא נכון.</p>${S.hist.filter(h=>h.items.length).map(h=>`<h4 class="fbq">${esc(h.q)}</h4>${fbHTML(h.q, h.items)}`).join('')}</div>` : ''}`;
   if (isHost()) $('#ag').onclick = () => act('again');
+  bindFb();
 }
 
 // ---------- התחלה ----------
