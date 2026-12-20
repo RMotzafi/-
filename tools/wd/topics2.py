@@ -124,13 +124,13 @@ T = {
  # אמנות וספרות
  'painting':('ציור מפורסם',['culture'],'?i wdt:P31 wd:Q3305213; wikibase:sitelinks ?ss. FILTER(?ss>=35)',35),
  'artmove':('זרם באמנות',['culture'],H('Q968159'),30),
- 'sculptor':('פסל או פסלת',['culture'],OCC('Q1281618'),40),
- 'architect':('אדריכל',['culture'],OCC('Q42973'),30),
+ 'sculptor':('פסל או פסלת',['culture'],OCC('Q1281618'),10),
+ 'architect':('אדריכל',['culture'],OCC('Q42973'),10),
  'book':('ספר מפורסם',['culture'],'?i wdt:P31 wd:Q7725634; wikibase:sitelinks ?ss. FILTER(?ss>=60)',0),
  'shakespeare':('מחזה של שייקספיר',['culture'],'?i wdt:P50 wd:Q692.',0),
  'boardgame':('משחק לוח',['kids','gaming'],H('Q131436'),15),
  'cardgame':('משחק קלפים',['gaming'],H('Q142714'),10),
 }
 
-DROP={'website','simpsons','ilsong','crypto','anime','tastreet','disney','mcu','pixar','disease','book','biblebook','moon','bone','organ','console','pokemon','starwars','marvelchar','olympicsport','ilhost','ilmodel'}
+DROP={'gamechar','website','simpsons','ilsong','crypto','anime','tastreet','disney','mcu','pixar','disease','book','biblebook','moon','bone','organ','console','pokemon','starwars','marvelchar','olympicsport','ilhost','ilmodel'}
 for k in DROP: T.pop(k,None)

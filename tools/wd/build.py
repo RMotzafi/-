@@ -1,9 +1,10 @@
 import json,re,os,math
 W='/tmp/wd'
-WORLDK=['worldactor','worldactorA','worldactorB','writerA','writerB','painter','composer','worldsinger','scientist']
+POOLK={'worldactor','writer','painter','composer','worldsinger','scientist'}
+WORLDK=['worldactor','worldactorA','worldactorB','writerA','writerB','painter','composer','worldsinger','scientist','occ_writer','occ_painter','occ_composer','occ_scientist','occ_actor','occ_sculptor']
 def load(k):
-    if k in OCC and k!='scientist' or k=='scientist':
-        if k in OCC:
+    if k in POOLK:
+        if True:
             seen={}
             for kk in WORLDK:
                 p=f'{W}/{kk}.json'
@@ -11,7 +12,7 @@ def load(k):
                     for it in json.load(open(p)): seen.setdefault(it['id'],it)
             return list(seen.values())
     out=[]
-    for kk in (k,k+'A',k+'B'):
+    for kk in (k,k+'A',k+'B','occ_'+k):
         p=f'{W}/{kk}.json'
         if os.path.exists(p): out+=json.load(open(p))
     return out
@@ -35,12 +36,33 @@ RDBAD=re.compile(r'^(חוק|חוקי|הריסת|ראש עיריית|שכונת|�
 RDOK=lambda r: not re.search(r'[:/]|^\d+$',r) and re.search(r'[א-תA-Za-z]',r) and not RDBAD.search(r)
 PV=json.load(open(W+'/pv.json')) if os.path.exists(W+'/pv.json') else {}
 if os.path.exists(W+'/pvsum.json'): PV=json.load(open(W+'/pvsum.json'))
-OCC={'worldactor':r'שחקן|שחקנית|\bactor|\bactress',
- 'writer':r'סופר|משורר|מחזאי|פילוסוף|הוגה|\bwriter|novelist|\bpoet|playwright|\bauthor|philosopher',
- 'painter':r'צייר|ציירת|אמן |אמן,|\bpainter',
- 'composer':r'מלחין|composer',
- 'worldsinger':r'זמר|ראפר|singer|rapper',
- 'scientist':r'מדען|פיזיקאי|כימאי|ביולוג|מתמטיקאי|אסטרונום|רופא|ממציא|חוקר|scientist|physicist|chemist|biologist|mathematician|astronomer|inventor|physician|naturalist|engineer|מהנדס'}
+_S=r'זמר|ראפר|singer|rapper|musician|מוזיקאי|songwriter|פזמונאי|vocalist|יוצר|להקת|band|כנר|גיטריסט|מתופף|פסנתרן|נגן|guitarist|drummer|pianist|DJ|די ג\'יי|פייטן|חזן|cantor'
+_A=r'שחקן|שחקנית|actor|actress|קומיקאי|comedian|בדרן|entertainer|stand-up|סטנדאפ'
+OCC={'worldactor':_A,'worldactorB':_A,'ilactor':_A,'oscaractor':_A,
+ 'writer':r'סופר|משורר|מחזאי|פילוסוף|הוגה|\bwriter|novelist|\bpoet|playwright|\bauthor|philosopher|מסאי|essayist|מתרגם|translator',
+ 'painter':r'צייר|(^|[\s,])אמן(?! לחימה)|(^|[\s,])אמנית|\bpainter|visual artist|(?<!martial )(?<!recording )(?<!mime )(?<!performance )\bartist|מאייר|illustrator|קריקטוריסט|cartoonist|printmaker|חרט|engraver',
+ 'composer':r'מלחין|מלחינה|composer|מנצח|conductor|פסנתרן|pianist|film score',
+ 'worldsinger':_S,'ilsinger':_S,
+ 'ilfootballer':r'כדורגל|football|soccer|שוער|goalkeeper','worldfootballer':r'כדורגל|football|soccer|שוער|goalkeeper',
+ 'nba':r'כדורסל|basketball','ilbball':r'כדורסל|basketball',
+ 'ilcomic':_A+r'|סאטיר|satir|humor|הומור|תסריטאי|screenwriter|מגיש|מנחה|host',
+ 'ilhost':r'מגיש|מנחה|\bhost|presenter|איש תקשורת|אשת תקשורת|broadcaster|עיתונא|journalist|personality|אישיות|שדרן|קריין|announcer|anchor',
+ 'ilmodel':r'דוגמ|\bmodel|מלכת יופי|beauty',
+ 'ilchef':r'שף|טבח|\bchef|\bcook|קולינר|culinar|מסעד|restaurat|אוכל|food|קונדיטור|pastry|baker|אופה',
+ 'ilrabbi':r'(^|[\s,ה])רב($|[\s,])|הרב|rabbi|אדמו|rebbe|ראש ישיב|פוסק|דיין|talmudist|posek|rosh yeshiva|מקובל|kabbal|רבנית|rebbetzin',
+ 'ildirector':r'במאי|במאית|\bdirector|filmmaker|יוצר|תסריטאי|screenwriter',
+ 'explorer':r'חוקר|מגלה|נווט|explorer|navigator|sailor|ימאי|traveler|traveller|נוסע|conquistador|כובש|seafarer|admiral|אדמירל|cartographer|קרטוגרף|הרפתקן|adventurer|privateer|pirate|פיראט|מטפס|mountaineer',
+ 'philosopher':r'פילוסוף|הוגה|philosoph|thinker|theolog|תאולוג|מיסטיק|mystic|logician|לוגיקן',
+ 'rapper':r'ראפר|rapper|hip hop|היפ הופ|\bMC\b|זמר|singer|musician|מוזיקאי',
+ 'dj':r'די ג\'יי|תקליטן|\bDJ|disc jockey|producer|מפיק|musician|מוזיקאי',
+ 'youtuber':r'יוטיוב|youtube|streamer|twitch|influencer|משפיע|blogger|בלוגר|vlogger|content creator|יוצר תוכן|tiktok|טיקטוק|gamer|internet personality|אישיות אינטרנט|podcaster|פודקאסט',
+ 'tennis':r'טניס|tennis','f1':r'נהג|racing|driver|מרוצ','boxer':r'מתאגרף|אגרוף|boxer|boxing','chess':r'שחמט|chess',
+ 'wrestler':r'מתאבק|wrestl|היאבקות','astronaut':r'אסטרונאוט|קוסמונאוט|טייקונאוט|astronaut|cosmonaut|taikonaut|טייס|pilot|aviator|space|חלל',
+ 'sculptor':r'פסל|sculpt|(^|[\s,])אמן(?! לחימה)|(^|[\s,])אמנית|(?<!martial )(?<!recording )(?<!mime )\bartist|polymath|איש אשכולות','architect':r'אדריכל|architect|מתכנן ערים|urban',
+ 'hw_ilactor':_A,'hw_ilfoot':r'כדורגל|football|soccer|שוער|goalkeeper','hw_rapper':r'ראפר|rapper|hip hop|היפ הופ|\bMC\b|זמר|singer|musician|מוזיקאי',
+ 'oscarfilm':r'film|סרט|movie',
+ 'scientist':r'מדען|מדענית|פיזיקאי|כימאי|ביולוג|מתמטיקאי|אסטרונום|ממציא|חוקר טבע|חוקרת טבע|scientist|physicist|chemist|biologist|mathematician|astronomer|inventor|naturalist|engineer|מהנדס|גאולוג|geolog|economist|כלכלן|זואולוג|בוטנאי|botanist|zoolog|גנטיקאי|genetic|neuro|נוירו|psycholog|פסיכולוג|psychoanaly|פסיכואנליטיק|computer scien|מדעי המחשב|אסטרופיזיק|astrophysic|ביוכימאי|biochemist|פיזיולוג|physiolog|מיקרוביולוג|microbiolog|קריסטלוגרפ|crystallograph|אימונולוג|immunolog|אפידמיולוג|epidemiolog'}
+OCC['ilwriter']=OCC['writer']
 SD='/mnt/project-files/nadiron/songs/'
 def _ld(n): return json.load(open(SD+n)) if os.path.exists(SD+n) else {}
 def _rank(d):
@@ -52,14 +74,15 @@ APPLE=[x['name'] for x in _ld('apple_il.json').get('feed',{}).get('results',[])]
 def songscore(t):
     r=[d[t] for d in (SP,YT) if t in d]
     return sum(r)/len(r) if r else None
+DROPPED=[]
 def entries(k, minsl=0, filt=None, fix=None):
     out=[]
     for it in load(k):
         if it['s']<minsl: continue
-        if (k in OCC or k.startswith('world') or k=='nba') and it['id'] in ISRAELI: continue
+        if (k in ('worldactor','worldsinger','writer') or k.startswith('world')) and it['id'] in ISRAELI: continue
         if k in OCC:
-            d=DESC.get(it['id'],{}); t=d.get('he','')+' | '+d.get('en','').lower()
-            if not re.search(OCC[k],t): continue
+            d=DESC.get(it['id'],{}); t=d.get('he','')+' | '+d.get('en','')
+            if (d or k in POOLK) and not re.search(OCC[k],t,re.I): DROPPED.append((k,it['l'],t)); continue
         names=[clean(it['l'])]+[clean(a) for a in it.get('a',[])]+[clean(r) for r in REDIR.get(it['id'],[]) if RDOK(r)]
         if fix: names=[fix(n) for n in names]
         # "לינוס הקדוש" -> גם "לינוס"
@@ -162,7 +185,7 @@ TP={}
 for k,(name,packs,b,mins) in T2.items():
     kk = 'vegetable' if k=='veg' else k
     if os.path.exists(f'{W}/{kk}.json'): CATS[kk]=(name,mins,None,None); TP[name]=packs
-for k,q,packs in [('hw_song','שיר ישראלי',['music','israel']),('hw_anime','אנימה',['screen']),('hw_ilsinger','זמר או זמרת',None),('hw_ilactor','שחקן או שחקנית',None),('hw_ilfilm','סרט',None),('hw_iltv','סדרה או תוכנית טלוויזיה',None),('hw_ilfoot','כדורגלן',None),('hw_rapper','ראפר או ראפרית',None),('hw_prof','מקצוע',None),('hw_genre','סגנון מוזיקה',None),('hw_party','מפלגה ישראלית',None)]:
+for k,q,packs in [('hw_song','שיר ישראלי',['music','israel']),('hw_anime','אנימה',['screen']),('hw_ilsinger','זמר או זמרת',None),('hw_ilactor','שחקן או שחקנית',None),('hw_ilfilm','סרט',None),('hw_iltv','סדרה או תוכנית טלוויזיה',None),('hw_ilfoot','כדורגלן',None),('hw_rapper','ראפר או ראפרית',None),('hw_prof','מקצוע',None),('hw_genre','סגנון מוזיקה',None),('hw_party','מפלגה ישראלית',None),('hw_mk','חבר או חברת כנסת',None)]:
     if os.path.exists(f'{W}/{k}.json'):
         CATS[k]=(q,0,None,None)
         if packs: TP[q]=packs
@@ -174,25 +197,39 @@ for k,(q,mins,f,fix) in CATS.items():
     pool.setdefault(q,[]).extend(e)
     print(k,q,len(e))
 # ערי בירה וערים בישראל הן גם ערים בעולם
+# שחקני כדורסל ישראלים הם גם שחקני כדורסל
+if 'ilbball' in CATS: pool.setdefault('שחקן כדורסל',[]).extend([(list(n),sc) for n,sc in entries('ilbball',*CATS['ilbball'][1:])])
 for k in ['capital','city']:
     if k in CATS: pool.setdefault('עיר בעולם',[]).extend([(list(n),sc) for n,sc in entries(k,*CATS[k][1:])])
-PEOPLE={'ilsinger','ilactor','ilfootballer','ilwriter','worldsinger','worldactor','worldfootballer','nba','painter','scientist','writer','composer'}
+PEOPLE={'sculptor','architect','philosopher','explorer','ildirector','tennis','f1','boxer','chess','wrestler','astronaut','rapper','dj','ilcomic','ilchef','ilbball','ilrabbi','uspres','ukpm','emperor','nobel','israelprize','mk','hw_mk','oscaractor','youtuber','ilsinger','ilactor','ilfootballer','ilwriter','worldsinger','worldactor','worldfootballer','nba','painter','scientist','writer','composer'}
 PQ={CATS[k][0] for k in PEOPLE if k in CATS}
 STOPT={"ג'וניור",'הבן','האב','השני','השלישי','הראשון','הצעיר','הזקן','ג\'וניור'}
+SURN={'סופר או משורר':{'ביאליק':'חיים נחמן ביאליק'}}
 for q in PQ:
     e=pool.get(q,[])
     last=lambda n: n.split()[-1] if len(n.split())>1 else None
     cnt={}
     full={n for names,_ in e for n in names}
-    for names,_ in e:
-        for t in {last(n) for n in names if last(n)}: cnt[t]=cnt.get(t,0)+1
+    sc_by={}
+    for names,sc in e:
+        for t in {last(n) for n in names if last(n)}: cnt[t]=cnt.get(t,0)+1; sc_by.setdefault(t,[]).append(sc)
+    # שם משפחה משותף: שייך למפורסם אם הוא מפורסם בהרבה מכל השאר (ביאליק, רודן)
+    owner={t:max(v) for t,v in sc_by.items() if len(v)>1 and sorted(v)[-1]-sorted(v)[-2]>=1.6}
+    for t,full_name in SURN.get(q,{}).items():
+        for names,sc in e:
+            if names[0]==full_name: owner[t]=sc
     added=0
-    for names,_ in e:
+    for names,sc in e:
         for t in {last(n) for n in names if last(n)}:
-            if cnt[t]==1 and len(t)>=3 and t not in STOPT and t not in full and not t.endswith('.'):
+            if (cnt[t]==1 or owner.get(t)==sc) and len(t)>=3 and t not in STOPT and t not in full and not t.endswith('.'):
                 names.append(t); added+=1
     print('surnames',q,added)
+XDROP={'מותג':{'חברת תקליטים'},
+ 'אוניברסיטה או מכללה בישראל':{'יחידת הלוט"ר','קורס חובלים','בית הספר לטיסה','האקדמיה ללשון העברית'},
+ 'שכונה בירושלים':{'הר הבית'},'מושב':{'זכרון יעקב'},
+ 'זרם באמנות':{'סאטירה','הומור','שירה אפית','בוהמה'},'קינוח':{'קרקר'}}
 for q,e in pool.items():
+    e=[x for x in e if x[0][0] not in XDROP.get(q,())]
     seen=set(); d=[]
     for x in sorted(e,key=lambda x:-x[1]):
         if any(n in seen for n in x[0][:2]): continue
@@ -207,3 +244,4 @@ js_tp='window.HREDIR='+json.dumps(HR,ensure_ascii=False,separators=(',',':'))+';
 js='// נוצר אוטומטית מוויקינתונים (CC0) ומ-Hspell (AGPL) עם שכיחויות CC100. לא לערוך ידנית.\nwindow.EXTRA='+json.dumps(extra,ensure_ascii=False,separators=(',',':'))+';\nwindow.LETTERQ='+json.dumps(LETTERQ,ensure_ascii=False)+';\n'+js_tp+'window.LEX='+json.dumps(','.join(LEX),ensure_ascii=False)+';\n'
 open('/home/user/-/bank.js','w',encoding='utf8').write(js)
 print('bytes',len(js.encode()))
+json.dump(DROPPED,open('/tmp/dropped.json','w'),ensure_ascii=False)
