@@ -1,5 +1,5 @@
 import json,sys,urllib.request,urllib.parse,time
-CL={'hw_prof':'wd:Q12737077 wd:Q28640 wd:Q4164871 wd:Q66715801','hw_genre':'wd:Q188451','hw_party':'wd:Q7278 wd:Q1393724 wd:Q848197 wd:Q2367225'}
+CL={'hw_song':'wd:Q2188189 wd:Q7366 wd:Q134556 wd:Q105543609','hw_anime':'wd:Q11424 wd:Q5398426 wd:Q15416 wd:Q63952888 wd:Q1107','hw_ilsinger':'wd:Q5 wd:Q215380','hw_rapper':'wd:Q5 wd:Q215380','hw_ilactor':'wd:Q5','hw_ilfoot':'wd:Q5','hw_ilfilm':'wd:Q11424','hw_iltv':'wd:Q15416 wd:Q5398426','hw_prof':'wd:Q12737077 wd:Q28640 wd:Q4164871 wd:Q66715801','hw_genre':'wd:Q188451','hw_party':'wd:Q7278 wd:Q1393724 wd:Q848197 wd:Q2367225'}
 for k in sys.argv[1:]:
     f=f'/tmp/wd/{k}.json'; items=json.load(open(f)); titles=[x['l'] for x in items]; keep=set()
     for j in range(0,len(titles),100):

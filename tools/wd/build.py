@@ -31,7 +31,8 @@ for kk in ['ilsinger','ilactor','ilwriter','ilfootballer','ilband']:
     p=W+'/'+kk+'.json'
     if os.path.exists(p): ISRAELI|={x['id'] for x in json.load(open(p))}
 REDIR=json.load(open(W+'/redir.json')) if os.path.exists(W+'/redir.json') else {}
-RDOK=lambda r: not re.search(r'[:/]|^\d+$',r) and re.search(r'[א-תA-Za-z]',r)
+RDBAD=re.compile(r'^(חוק|חוקי|הריסת|ראש עיריית|שכונת|שכונות|המצאת|מחלוקות|מרד|סיפור|סיפורי|בשורת|פרשת|צנזורה|טקס|מנהגי|מוזיאון|פארק|טכניקות|רובע|היסטוריה|תולדות|רשימת|רשימה|גידול|כלכלת|כלכלה|דמוגרפיה|גאוגרפיה|גיאוגרפיה|ממשל|פוליטיקה|תרבות|מוזיקה של|דגל|סמל|המנון|ערוץ|אוכלוסיית|דיסקוגרפיה|פילמוגרפיה|ביוגרפיה|מותו|רצח|קריירה|חייו|אלבומי|ספרי|יחסי|מחוז|עיריית|תחבורה|אמנות|מדע|טלוויזיה ב|קולנוע ב|ספורט ב|דת ב|חינוך ב)( |$)')
+RDOK=lambda r: not re.search(r'[:/]|^\d+$',r) and re.search(r'[א-תA-Za-z]',r) and not RDBAD.search(r)
 PV=json.load(open(W+'/pv.json')) if os.path.exists(W+'/pv.json') else {}
 if os.path.exists(W+'/pvsum.json'): PV=json.load(open(W+'/pvsum.json'))
 OCC={'worldactor':r'שחקן|שחקנית|\bactor|\bactress',
