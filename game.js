@@ -65,7 +65,7 @@ const idxCache = {};
 // מפתח "צליל": אותיות שנשמעות אותו דבר נחשבות זהות (קארה = קערה)
 const vk = k => k.replace(/[וי]/g,'');
 const pk = k => k.replace(/ע/g,'א').replace(/[חק]/g,'כ').replace(/ט/g,'ת').replace(/ס/g,'ש').replace(/ו/g,'').replace(/(.)ה$/,'$1א');
-const HAND_WINS = new Set(['משחק קלפים','משחק לוח','ירק','תבלין','סוג גבינה','סוג לחם','משקה קפה','דמות מהתנ"ך','דמות בדיונית','מקצוע','ספורט','מאכל מכל העולם','מדינה באירופה','מותג רכב']);
+const HAND_WINS = new Set(['סגנון מוזיקה','משחק קלפים','משחק לוח','ירק','תבלין','סוג גבינה','סוג לחם','משקה קפה','דמות מהתנ"ך','דמות בדיונית','מקצוע','ספורט','מאכל מכל העולם','מדינה באירופה','מותג רכב']);
 function index(pi){
   if (idxCache[pi]) return idxCache[pi];
   const map = {}, pmap = {}, vmap = {}, list = [];
@@ -109,6 +109,7 @@ function match(pi, raw){
   const a = ADJ[pi] && ADJ[pi][e.canon];
   return a===undefined ? e : {...e, tier:a};
 }
+const dl = s => s.replace(/[^0-9a-z]/g,'');
 function match0(pi, raw){
   const k = norm(raw); if (!k) return null;
   const {map,pmap,vmap,list,amb} = index(pi);
@@ -127,6 +128,8 @@ function match0(pi, raw){
   if (!lim) return null;
   let best=null, bd=9, tie=false;
   for (const [key,pkey,e] of list){
+    // מספרים ואותיות לטיניות חייבים להיות זהים (מודל 3 זה לא מודל T)
+    if (dl(key)!==dl(k)) continue;
     const raw = lev(k,key); if (raw > lim) continue;
     // עדיפות למועמד שההבדל ממנו הוא רק ו/י חסרה או עודפת
     const d = raw - (vk(key)===vk(k) ? 0.5 : 0);

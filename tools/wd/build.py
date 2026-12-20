@@ -61,6 +61,8 @@ def entries(k, minsl=0, filt=None, fix=None):
             if not re.search(OCC[k],t): continue
         names=[clean(it['l'])]+[clean(a) for a in it.get('a',[])]+[clean(r) for r in REDIR.get(it['id'],[]) if RDOK(r)]
         if fix: names=[fix(n) for n in names]
+        # "לינוס הקדוש" -> גם "לינוס"
+        names+= [re.sub(r'\s+(הקדוש|הקדושה|הגדול|הגדולה)$','',n) for n in names if re.search(r'\s+(הקדוש|הקדושה|הגדול|הגדולה)$',n)]
         names=[n for n in dict.fromkeys(names) if n and len(n)<=40 and re.search(r'[א-ת]',n)]
         if not names: continue
         if 'club' in k and BAD_CLUB.search(names[0]): continue
@@ -159,7 +161,7 @@ TP={}
 for k,(name,packs,b,mins) in T2.items():
     kk = 'vegetable' if k=='veg' else k
     if os.path.exists(f'{W}/{kk}.json'): CATS[kk]=(name,mins,None,None); TP[name]=packs
-for k,q,packs in [('hw_song','שיר ישראלי',['music','israel']),('hw_anime','אנימה',['screen']),('hw_ilsinger','זמר או זמרת',None),('hw_ilactor','שחקן או שחקנית',None),('hw_ilfilm','סרט',None),('hw_iltv','סדרה או תוכנית טלוויזיה',None),('hw_ilfoot','כדורגלן',None),('hw_rapper','ראפר או ראפרית',None)]:
+for k,q,packs in [('hw_song','שיר ישראלי',['music','israel']),('hw_anime','אנימה',['screen']),('hw_ilsinger','זמר או זמרת',None),('hw_ilactor','שחקן או שחקנית',None),('hw_ilfilm','סרט',None),('hw_iltv','סדרה או תוכנית טלוויזיה',None),('hw_ilfoot','כדורגלן',None),('hw_rapper','ראפר או ראפרית',None),('hw_prof','מקצוע',None),('hw_genre','סגנון מוזיקה',None),('hw_party','מפלגה ישראלית',None)]:
     if os.path.exists(f'{W}/{k}.json'):
         CATS[k]=(q,0,None,None)
         if packs: TP[q]=packs
