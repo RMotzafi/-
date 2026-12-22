@@ -68,7 +68,8 @@ def _ld(n): return json.load(open(SD+n)) if os.path.exists(SD+n) else {}
 def _rank(d):
     v=sorted((x,t) for t,x in d.items() if x); n=max(len(v)-1,1)
     return {t:i/n for i,(x,t) in enumerate(v)}
-SINGK={'ilsinger','hw_ilsinger','worldsinger'}
+SINGERS=[]; SINGK={'ilsinger','hw_ilsinger','worldsinger'}
+DZS=_ld('deezer_singers.json'); DZT=_ld('deezer_songs.json')
 APPLE=[x['name'] for x in _ld('apple_il.json').get('feed',{}).get('results',[])]
 DROPPED=[]
 def entries(k, minsl=0, filt=None, fix=None):
@@ -102,9 +103,19 @@ def entries(k, minsl=0, filt=None, fix=None):
         else: sc = math.log1p(PV.get(it['id'],0)) + 0.15*math.log1p(it['s']) if PV else it['s']
         out.append((names, sc))
     if k in SINGK:
+        ids={clean(it['l']):it['id'] for it in load(k)}
+        SINGERS.extend([ids[n[0]],n[0]] for n,_ in out if n[0] in ids)
+        json.dump(SINGERS,open(W+'/singer_items.json','w'),ensure_ascii=False)
         # כל קבוצה (ישראלים / זרים) מדורגת בנפרד ורק אז מתאחדת לפי אחוזון
         pv=_rank({i:sc for i,(n,sc) in enumerate(out)})
-        out=[(n, pv.get(i,0)) for i,(n,sc) in enumerate(out)]
+        # עוקבים ב-Deezer קובעים, ויקיפדיה רק מאזנת; מי שלא נמצא ב-Deezer (שחקנים שגם שרו) יורד
+        dz=_rank({i:1+DZS[n[0]] for i,(n,sc) in enumerate(out) if DZS.get(n[0]) is not None})
+        out=[(n, .75*dz[i]+.25*pv.get(i,0) if i in dz else .4*pv.get(i,0)) for i,(n,sc) in enumerate(out)]
+    if k=='hw_song' and DZT:
+        pv=_rank({i:sc for i,(n,sc) in enumerate(out)})
+        dzt={clean(t):x for t,x in DZT.items()}
+        dz=_rank({i:1+dzt[n[0]] for i,(n,sc) in enumerate(out) if dzt.get(n[0]) is not None})
+        out=[(n, .75*dz[i]+.25*pv.get(i,0) if i in dz else .4*pv.get(i,0)) for i,(n,sc) in enumerate(out)]
     if k=='hw_song' and APPLE:
         have={n for ns,_ in out for n in ns}
         for t in APPLE:
@@ -227,7 +238,12 @@ for q,e in pool.items():
     e=[x for x in e if x[0][0] not in XDROP.get(q,())]
     seen=set(); d=[]
     for x in sorted(e,key=lambda x:-x[1]):
-        if any(n in seen for n in x[0][:2]): continue
+        hit=[n for n in x[0][:2] if n in seen]
+        if hit:
+            if q=='זמר או זמרת': # אותו אדם משתי רשימות: לשמור את כל הכינויים שלו
+                y=next(y for y in d if hit[0] in y[0]); new=[n for n in x[0] if n not in seen]
+                y[0].extend(new); seen.update(new)
+            continue
         seen.update(x[0]); d.append(x)
     extra[q]=tiers(d)
     if q in TIEROV: extra[q]=[(n,TIEROV[q].get(n.split('|')[0],t)) for n,t in extra[q]]
